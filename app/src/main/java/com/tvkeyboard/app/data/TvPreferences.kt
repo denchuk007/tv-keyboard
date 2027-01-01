@@ -1,0 +1,48 @@
+package com.tvkeyboard.app.data
+
+import android.content.Context
+
+data class SavedTv(
+    val host: String,
+    val name: String
+)
+
+class TvPreferences(context: Context) {
+    private val prefs = context.getSharedPreferences("tv_keyboard_prefs", Context.MODE_PRIVATE)
+
+    fun saveLastTv(host: String, name: String) {
+        prefs.edit()
+            .putString(KEY_HOST, host)
+            .putString(KEY_NAME, name)
+            .apply()
+    }
+
+    fun getLastTv(): SavedTv? {
+        val host = prefs.getString(KEY_HOST, null) ?: return null
+        if (host.isBlank()) return null
+        val name = prefs.getString(KEY_NAME, host) ?: host
+        return SavedTv(host = host, name = name)
+    }
+
+    fun isPaired(host: String): Boolean {
+        return prefs.getStringSet(KEY_PAIRED_HOSTS, emptySet())?.contains(host) == true
+    }
+
+    fun markPaired(host: String) {
+        val set = prefs.getStringSet(KEY_PAIRED_HOSTS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        set.add(host)
+        prefs.edit().putStringSet(KEY_PAIRED_HOSTS, set).apply()
+    }
+
+    fun unmarkPaired(host: String) {
+        val set = prefs.getStringSet(KEY_PAIRED_HOSTS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        set.remove(host)
+        prefs.edit().putStringSet(KEY_PAIRED_HOSTS, set).apply()
+    }
+
+    companion object {
+        private const val KEY_HOST = "last_tv_host"
+        private const val KEY_NAME = "last_tv_name"
+        private const val KEY_PAIRED_HOSTS = "paired_hosts"
+    }
+}

@@ -1,0 +1,317 @@
+package com.tvkeyboard.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.atv.remote.RemoteProto.RemoteKeyCode
+import com.tvkeyboard.app.data.SavedTv
+import com.tvkeyboard.app.data.TvPreferences
+import com.tvkeyboard.app.discovery.DiscoveredTv
+import com.tvkeyboard.app.discovery.TvDiscovery
+import com.tvkeyboard.app.protocol.CertificateManager
+import com.tvkeyboard.app.protocol.PairingClient
+import com.tvkeyboard.app.protocol.RemoteClient
+import com.tvkeyboard.app.protocol.TvRemoteState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.net.ssl.SSLException
+
+sealed class ConnectionPhase {
+    data object Disconnected : ConnectionPhase()
+    data class Connecting(val host: String, val name: String) : ConnectionPhase()
+    data class PairingRequired(val host: String, val name: String, val pinError: String? = null) : ConnectionPhase()
+    data class Connected(val host: String, val name: String) : ConnectionPhase()
+}
+
+data class MainUiState(
+    val phase: ConnectionPhase = ConnectionPhase.Disconnected,
+    val remoteState: TvRemoteState = TvRemoteState(),
+    val discoveredTvs: List<DiscoveredTv> = emptyList(),
+    val isScanning: Boolean = false,
+    val lastTv: SavedTv? = null,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+    val inputText: String = "",
+    val liveTyping: Boolean = false,
+    val isSubmittingPin: Boolean = false
+)
+
+class TvViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs = TvPreferences(application)
+    private val certificateManager = CertificateManager(application)
+    private val pairingClient = PairingClient(certificateManager)
+    private val discovery = TvDiscovery(application)
+
+    private val remoteClient = RemoteClient(
+        certificateManager = certificateManager,
+        onStateChanged = { remoteState ->
+            _uiState.update { it.copy(remoteState = remoteState) }
+        },
+        onDisconnected = { reason ->
+            _uiState.update { current ->
+                if (current.phase is ConnectionPhase.Connected || current.phase is ConnectionPhase.Connecting) {
+                    current.copy(
+                        phase = ConnectionPhase.Disconnected,
+                        errorMessage = reason
+                    )
+                } else {
+                    current
+                }
+            }
+        }
+    )
+
+    private val _uiState = MutableStateFlow(
+        MainUiState(lastTv = prefs.getLastTv())
+    )
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private var lastSentLiveText = ""
+
+    init {
+        viewModelScope.launch {
+            discovery.devices.collect { list ->
+                _uiState.update { it.copy(discoveredTvs = list) }
+            }
+        }
+        viewModelScope.launch {
+            discovery.isScanning.collect { scanning ->
+                _uiState.update { it.copy(isScanning = scanning) }
+            }
+        }
+        startDiscovery()
+    }
+
+    fun startDiscovery() {
+        discovery.start()
+    }
+
+    fun restartDiscovery() {
+        discovery.stop()
+        discovery.start()
+    }
+
+    fun clearMessages() {
+        _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    fun connectToTv(host: String, name: String = host) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Введите IP-адрес телевизора") }
+            return
+        }
+
+        val displayName = name.ifBlank { cleanHost }
+        clearMessages()
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(phase = ConnectionPhase.Connecting(cleanHost, displayName)) }
+
+            if (prefs.isPaired(cleanHost)) {
+                try {
+                    openRemoteSession(cleanHost, displayName)
+                    return@launch
+                } catch (_: SSLException) {
+                    // Pairing was likely reset on the TV side -> fall back to pairing.
+                    prefs.unmarkPaired(cleanHost)
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            phase = ConnectionPhase.Disconnected,
+                            errorMessage = "Не удалось подключиться: ${e.message ?: "проверьте IP и Wi-Fi"}"
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            // Start pairing handshake on port 6467
+            try {
+                pairingClient.startPairing(cleanHost)
+                _uiState.update {
+                    it.copy(phase = ConnectionPhase.PairingRequired(cleanHost, displayName))
+                }
+            } catch (e: Exception) {
+                pairingClient.close()
+                _uiState.update {
+                    it.copy(
+                        phase = ConnectionPhase.Disconnected,
+                        errorMessage = "Ошибка сопряжения с $cleanHost: ${e.message ?: "нет ответа на порту 6467"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitPin(pin: String) {
+        val phase = _uiState.value.phase as? ConnectionPhase.PairingRequired ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSubmittingPin = true,
+                    phase = phase.copy(pinError = null)
+                )
+            }
+            try {
+                pairingClient.finishPairing(pin)
+                prefs.markPaired(phase.host)
+                prefs.saveLastTv(phase.host, phase.name)
+                _uiState.update {
+                    it.copy(
+                        isSubmittingPin = false,
+                        lastTv = SavedTv(phase.host, phase.name),
+                        phase = ConnectionPhase.Connecting(phase.host, phase.name)
+                    )
+                }
+                openRemoteSession(phase.host, phase.name)
+            } catch (e: IllegalArgumentException) {
+                _uiState.update {
+                    it.copy(
+                        isSubmittingPin = false,
+                        phase = phase.copy(pinError = e.message)
+                    )
+                }
+            } catch (e: Exception) {
+                pairingClient.close()
+                _uiState.update {
+                    it.copy(
+                        isSubmittingPin = false,
+                        phase = ConnectionPhase.Disconnected,
+                        errorMessage = "Ошибка подтверждения PIN: ${e.message ?: "попробуйте снова"}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelPairing() {
+        pairingClient.close()
+        _uiState.update {
+            it.copy(
+                phase = ConnectionPhase.Disconnected,
+                isSubmittingPin = false
+            )
+        }
+    }
+
+    fun disconnect() {
+        pairingClient.close()
+        remoteClient.disconnect(silent = true)
+        lastSentLiveText = ""
+        _uiState.update {
+            it.copy(
+                phase = ConnectionPhase.Disconnected,
+                inputText = "",
+                statusMessage = null
+            )
+        }
+        startDiscovery()
+    }
+
+    fun onInputChanged(newText: String) {
+        val live = _uiState.value.liveTyping
+        _uiState.update { it.copy(inputText = newText) }
+        if (!live) return
+
+        val prev = lastSentLiveText
+        if (newText == prev) return
+
+        var common = 0
+        val minLen = minOf(prev.length, newText.length)
+        while (common < minLen && prev[common] == newText[common]) {
+            common++
+        }
+        val deletions = prev.length - common
+        val addition = newText.substring(common)
+        lastSentLiveText = newText
+
+        viewModelScope.launch {
+            try {
+                repeat(deletions) {
+                    remoteClient.sendKey(RemoteKeyCode.KEYCODE_DEL)
+                }
+                if (addition.isNotEmpty()) {
+                    remoteClient.sendText(addition)
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = "Ошибка ввода: ${e.message}") }
+            }
+        }
+    }
+
+    fun toggleLiveTyping(enabled: Boolean) {
+        lastSentLiveText = if (enabled) _uiState.value.inputText else ""
+        _uiState.update { it.copy(liveTyping = enabled) }
+    }
+
+    fun sendCurrentText(pressEnterAfter: Boolean = false, clearAfter: Boolean = true) {
+        val text = _uiState.value.inputText
+        if (text.isEmpty()) {
+            if (pressEnterAfter) sendKey(RemoteKeyCode.KEYCODE_ENTER)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                remoteClient.sendText(text)
+                if (pressEnterAfter) {
+                    remoteClient.sendKey(RemoteKeyCode.KEYCODE_ENTER)
+                }
+                if (clearAfter) {
+                    lastSentLiveText = ""
+                    _uiState.update {
+                        it.copy(
+                            inputText = "",
+                            statusMessage = "Отправлено"
+                        )
+                    }
+                } else {
+                    lastSentLiveText = text
+                    _uiState.update { it.copy(statusMessage = "Отправлено") }
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = "Не удалось отправить: ${e.message}") }
+            }
+        }
+    }
+
+    fun clearInput() {
+        lastSentLiveText = ""
+        _uiState.update { it.copy(inputText = "") }
+    }
+
+    fun sendKey(keyCode: RemoteKeyCode) {
+        viewModelScope.launch {
+            try {
+                remoteClient.sendKey(keyCode)
+            } catch (e: Exception) {
+                _uiState.update { it.copy(errorMessage = "Ошибка отправки клавиши: ${e.message}") }
+            }
+        }
+    }
+
+    private suspend fun openRemoteSession(host: String, name: String) {
+        remoteClient.connect(host = host, scope = viewModelScope)
+        prefs.saveLastTv(host, name)
+        discovery.stop()
+        lastSentLiveText = ""
+        _uiState.update {
+            it.copy(
+                phase = ConnectionPhase.Connected(host, name),
+                lastTv = SavedTv(host, name),
+                errorMessage = null
+            )
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        discovery.stop()
+        pairingClient.close()
+        remoteClient.disconnect(silent = true)
+    }
+}
