@@ -30,7 +30,32 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
+      - name: Decode signing keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "ERROR: KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        if: github.event_name != 'pull_request'
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: ${{ github.ref_name }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          export APP_VERSION_CODE=$(( APP_VERSION_CODE + 10 ))
+          gradle assembleRelease --stacktrace
+
+      - name: Build Debug APK (PR check)
+        if: github.event_name == 'pull_request'
         env:
           APP_VERSION_CODE: ${{ github.run_number }}
           APP_VERSION_NAME: ${{ github.ref_name }}
@@ -41,7 +66,17 @@ jobs:
       - name: Prepare APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/tv-keyboard.apk
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/tv-keyboard.apk
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk dist/tv-keyboard.apk
+          fi
+
+      - name: Verify APK signature fingerprint
+        if: github.event_name != 'pull_request'
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs dist/tv-keyboard.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -59,10 +94,12 @@ jobs:
           body: |
             Автоматическая сборка приложения **TV Клавиатура** из ветки `main`.
 
-            ### Установка
+            ### Установка и обновление
             1. Скачайте файл **`tv-keyboard.apk`** ниже (нажмите на него — скачается напрямую без архива).
-            2. Откройте файл на Android-смартфоне и установите (если потребуется, разрешите установку из неизвестных источников).
+            2. Откройте файл на Android-смартфоне и установите (или обновите поверх предыдущей версии).
             3. Подключите телефон и Android TV к одной Wi-Fi сети, выберите ТВ и введите PIN-код с экрана.
+
+            > **Примечание:** начиная с этой сборки APK подписывается постоянным ключом — все будущие обновления будут ставиться поверх без удаления и с сохранением сопряжения с ТВ.
           files: dist/tv-keyboard.apk
           make_latest: true
 
@@ -73,3 +110,7 @@ jobs:
           files: dist/tv-keyboard.apk
           generate_release_notes: true
           make_latest: true
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.p12"
