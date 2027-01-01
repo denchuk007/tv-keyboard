@@ -242,28 +242,6 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         startDiscovery()
-        checkForUpdates()
-    }
-
-    fun setLanguage(preference: String) {
-        prefs.language = preference
-        _uiState.update { it.copy(language = preference) }
-    }
-
-    fun setTheme(preference: String) {
-        prefs.theme = preference
-        _uiState.update { it.copy(theme = preference) }
-    }
-
-    fun checkForUpdates() {
-        viewModelScope.launch {
-            val info = withContext(Dispatchers.IO) {
-                TvUpdateChecker.check(getApplication())
-            }
-            if (info != null) {
-                _uiState.update { it.copy(updateInfo = info) }
-            }
-        }
     }
 
     fun onInputChanged(newText: String) {
