@@ -33,7 +33,7 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Rename APK
+      - name: Prepare APK
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/tv-keyboard.apk
@@ -45,9 +45,26 @@ jobs:
           path: dist/tv-keyboard.apk
           retention-days: 30
 
-      - name: Create GitHub Release on tag
+      - name: Publish latest GitHub Release
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "TV Клавиатура — Последняя сборка"
+          body: |
+            Автоматическая сборка приложения **TV Клавиатура** из ветки `main`.
+
+            ### Установка
+            1. Скачайте файл **`tv-keyboard.apk`** ниже (нажмите на него — скачается напрямую без архива).
+            2. Откройте файл на Android-смартфоне и установите (если потребуется, разрешите установку из неизвестных источников).
+            3. Подключите телефон и Android TV к одной Wi-Fi сети, выберите ТВ и введите PIN-код с экрана.
+          files: dist/tv-keyboard.apk
+          make_latest: true
+
+      - name: Create versioned GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: dist/tv-keyboard.apk
           generate_release_notes: true
+          make_latest: true

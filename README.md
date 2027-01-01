@@ -5,6 +5,8 @@
 **Печатайте с клавиатуры телефона прямо в Android TV / Google TV по Wi-Fi**
 *Ничего не нужно устанавливать на телевизор — работает через встроенный протокол Android TV Remote v2.*
 
+[![Download APK](https://img.shields.io/badge/Download-tv--keyboard.apk-34D399?style=for-the-badge&logo=android&logoColor=white)](https://github.com/denchuk007/tv-keyboard/releases/latest/download/tv-keyboard.apk)
+
 [![Build Android APK](https://github.com/denchuk007/tv-keyboard/actions/workflows/build.yml/badge.svg)](https://github.com/denchuk007/tv-keyboard/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-34D399)
@@ -47,12 +49,14 @@
 
 ## Скачивание и установка APK
 
-1. Перейдите во вкладку [**Actions → Build Android APK**](https://github.com/denchuk007/tv-keyboard/actions/workflows/build.yml).
-2. Откройте последний успешный запуск.
-3. В разделе **Artifacts** скачайте **`tv-keyboard-apk`** (внутри архива — `tv-keyboard.apk`).
-4. Установите APK на телефон (при необходимости разрешите установку из неизвестных источников).
+**[⬇️ Скачать tv-keyboard.apk (прямая ссылка)](https://github.com/denchuk007/tv-keyboard/releases/latest/download/tv-keyboard.apk)**
 
-> При публикации тега вида `v1.0.0` APK автоматически прикрепляется к **Releases**.
+Или откройте страницу [**Releases**](https://github.com/denchuk007/tv-keyboard/releases/latest) и выберите `tv-keyboard.apk` в разделе **Assets**.
+
+1. Скачайте **`tv-keyboard.apk`** прямо на телефон (архив не нужен, заходить в Actions не требуется).
+2. Откройте скачанный файл и нажмите **«Установить»** (при необходимости разрешите установку из неизвестных источников).
+
+> Каждый push в ветку `main` автоматически обновляет релиз `latest` со свежим APK.
 
 ## Как пользоваться
 
