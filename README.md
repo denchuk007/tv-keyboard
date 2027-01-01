@@ -1,9 +1,13 @@
 <div align="center">
 
-# TV Клавиатура
+<img src="docs/images/banner.jpg" alt="TV Keyboard Banner" width="100%" />
 
-**Печатайте с клавиатуры телефона прямо в Android TV / Google TV по Wi-Fi**
-*Ничего не нужно устанавливать на телевизор — работает через встроенный протокол Android TV Remote v2.*
+# TV Keyboard
+
+**Type directly from your phone keyboard to Android TV / Google TV over Wi-Fi**
+*Nothing to install on your TV — works via the built-in Android TV Remote v2 protocol.*
+
+**English** | [Русский](README.ru.md)
 
 [![Download APK](https://img.shields.io/badge/Download-tv--keyboard.apk-34D399?style=for-the-badge&logo=android&logoColor=white)](https://github.com/denchuk007/tv-keyboard/releases/latest/download/tv-keyboard.apk)
 
@@ -11,78 +15,76 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-34D399)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.20-7F52FF)
-![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-60A5FA)
+![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-2563EB)
+![Theme](https://img.shields.io/badge/Theme-Light%20%2F%20Dark%20(System)-38BDF8)
+![i18n](https://img.shields.io/badge/Language-EN%20%7C%20RU-60A5FA)
 
 </div>
 
 ---
 
-## О проекте
+## Overview
 
-**TV Клавиатура** — лёгкое Android-приложение для быстрого ввода текста (включая кириллицу) на телевизорах и приставках с **Android TV / Google TV**.
+**TV Keyboard** is a lightweight Android app for fast text entry (including Cyrillic & Unicode) on **Android TV / Google TV** devices over local Wi-Fi. Instead of struggling with an on-screen TV keyboard and arrow keys, just type on your phone or paste from the clipboard and send it in one tap.
 
-Вместо того чтобы мучиться с экранной клавиатурой на ТВ и стрелками обычного пульта, просто наберите запрос на смартфоне (или вставьте из буфера обмена) и отправьте его в одно нажатие.
+## Download & Install
 
-## Скриншоты интерфейса
+| Platform | File | Description |
+| --- | --- | --- |
+| **Android (8.0+)** | [**tv-keyboard.apk**](https://github.com/denchuk007/tv-keyboard/releases/latest/download/tv-keyboard.apk) | Direct APK download (no archive required) |
+
+> All versions are also available on the [**Releases**](https://github.com/denchuk007/tv-keyboard/releases) page. The app automatically checks for updates and shows an **Update available** button when a newer version is released.
+
+## Screenshots
 
 <div align="center">
 
-| Поиск и подключение | Сопряжение по PIN | Клавиатура и пульт |
+| Discovery & Connect | PIN Pairing | Keyboard & Remote |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/connect.jpg" width="240" alt="Экран подключения по Wi-Fi" /> | <img src="docs/screenshots/pairing.jpg" width="240" alt="Диалог ввода PIN-кода" /> | <img src="docs/screenshots/keyboard.jpg" width="240" alt="Клавиатура и пульт управления" /> |
+| <img src="docs/screenshots/connect.jpg" width="240" alt="Wi-Fi discovery screen" /> | <img src="docs/screenshots/pairing.jpg" width="240" alt="PIN pairing dialog" /> | <img src="docs/screenshots/keyboard.jpg" width="240" alt="Keyboard and remote control" /> |
 
 </div>
 
-<sub><i>* Представлены визуальные макеты экранов приложения.</i></sub>
+<sub><i>* Illustrative UI mockups.</i></sub>
 
-## Возможности
+## Features
 
-- **Без установки на ТВ** — использует системную службу `Android TV Remote Service`, уже встроенную в Android TV / Google TV.
-- **Автопоиск в сети** — находит телевизоры по Wi-Fi через mDNS (`_androidtvremote2._tcp.`), также поддерживается ручной ввод IP.
-- **Безопасное сопряжение** — mTLS + проверка 6-значного HEX PIN-кода (SHA-256). Сертификат сохраняется, повторный ввод PIN не требуется.
-- **Полноценный ввод текста и кириллицы**:
-  - отправка всего текста кнопкой **«Отправить»** или **«+ Enter»**;
-  - режим **«Живой ввод»** для отправки символов сразу при наборе;
-  - вставка из буфера обмена и быстрые кнопки `Backspace`, `Пробел`, `Enter`.
-- **Компактный пульт** — D-Pad (вверх/вниз/влево/вправо/OK), Назад, Домой, Поиск, Громкость (`-` / `Mute` / `+`), Питание.
-- **Автоматическая сборка APK** — каждый push в `main` собирает свежий APK в GitHub Actions.
+| Feature | Details |
+| --- | --- |
+| **Nothing to Install on TV** | Uses the system `Android TV Remote Service` built into Android TV / Google TV |
+| **Wi-Fi Auto-Discovery** | Finds TVs automatically via mDNS (`_androidtvremote2._tcp.`), plus manual IP input |
+| **Secure mTLS Pairing** | 6-character HEX PIN challenge (SHA-256); client certificate is saved automatically |
+| **Full Text & Cyrillic Input** | **Send**, **+ Enter**, **Live typing** mode, clipboard paste, Backspace, Space & Enter |
+| **Compact Remote Control** | D-Pad (Up/Down/Left/Right/OK), Back, Home, Search, Volume (`-` / Mute / `+`), Power |
+| **Light & Dark Theme** | Matches your system theme (`System / Light / Dark` in Settings) |
+| **English & Russian UI** | Matches your system language (`System / EN / RU` in Settings) |
+| **In-App Updates** | Checks GitHub Releases and shows a one-tap download button |
 
-## Скачивание и установка APK
+## Quick Start
 
-**[⬇️ Скачать tv-keyboard.apk (прямая ссылка)](https://github.com/denchuk007/tv-keyboard/releases/latest/download/tv-keyboard.apk)**
+1. Connect your phone and Android TV to the same **Wi-Fi** network.
+2. Open **TV Keyboard** and pick your TV from the list (or enter its IP address).
+3. Enter the 6-character pairing code shown on your TV screen (first time only).
+4. Focus any input field on the TV and type from your phone keyboard.
 
-Или откройте страницу [**Releases**](https://github.com/denchuk007/tv-keyboard/releases/latest) и выберите `tv-keyboard.apk` в разделе **Assets**.
+## How It Works
 
-1. Скачайте **`tv-keyboard.apk`** прямо на телефон (архив не нужен, заходить в Actions не требуется).
-2. Откройте скачанный файл и нажмите **«Установить»** (при необходимости разрешите установку из неизвестных источников).
+Implements **Android TV Remote Protocol v2** over mutual TLS with varint length-prefixed Protobuf:
 
-> Каждый push в ветку `main` автоматически обновляет релиз `latest` со свежим APK.
+| Port | Protocol | Purpose | Schema |
+| :---: | :---: | :--- | :--- |
+| `6467` | TCP (mTLS) | Initial pairing (Polo v2 + SHA-256 PIN challenge) | `app/src/main/proto/polo.proto` |
+| `6466` | TCP (mTLS) | Remote control, ping/pong & IME text injection | `app/src/main/proto/remotemessage.proto` |
 
-## Как пользоваться
-
-1. Подключите телефон и телевизор к одной **Wi-Fi** сети.
-2. Откройте **TV Клавиатура** и выберите телевизор из списка (или введите его IP-адрес).
-3. При первом подключении на экране ТВ появится 6-значный код (например, `A1B2C3`) — введите его в приложении.
-4. Откройте любое поле поиска или ввода на ТВ и печатайте с клавиатуры телефона.
-
-## Как это работает
-
-Приложение реализует **Android TV Remote Protocol v2** поверх mutual TLS с varint length-prefixed Protobuf:
-
-| Порт | Назначение | Схема |
-| :---: | :--- | :--- |
-| `6467/TCP` | Первичное сопряжение (Polo v2 + SHA-256 PIN challenge) | `app/src/main/proto/polo.proto` |
-| `6466/TCP` | Управление, ping/pong и IME ввод текста | `app/src/main/proto/remotemessage.proto` |
-
-## Стек технологий
+## Tech Stack
 
 - **Kotlin 2.0.20** & **Coroutines**
-- **Jetpack Compose** + **Material 3** (тёмная тема)
+- **Jetpack Compose** + **Material 3** (unified Light & Dark Slate design system)
 - **Protocol Buffers (Lite)** — `protobuf-javalite 3.25.5`
-- **BouncyCastle** — генерация клиентского RSA-2048 X.509 сертификата
-- **Android NSD (`NsdManager`)** — автообнаружение устройств по mDNS
-- **GitHub Actions** — автоматическая сборка Debug APK (JDK 17, Gradle 8.9)
+- **BouncyCastle** — RSA-2048 X.509 client certificate generation
+- **Android NSD (`NsdManager`)** — mDNS auto-discovery
+- **GitHub Actions** — automated APK builds (JDK 17, Gradle 8.9)
 
-## Лицензия
+## License
 
-Проект распространяется под лицензией [MIT](LICENSE) © 2027 [denchuk007](https://github.com/denchuk007).
+Licensed under the [MIT License](LICENSE) © 2027 [denchuk007](https://github.com/denchuk007).

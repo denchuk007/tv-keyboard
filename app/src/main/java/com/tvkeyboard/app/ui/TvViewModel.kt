@@ -12,11 +12,13 @@ import com.tvkeyboard.app.protocol.CertificateManager
 import com.tvkeyboard.app.protocol.PairingClient
 import com.tvkeyboard.app.protocol.RemoteClient
 import com.tvkeyboard.app.protocol.TvRemoteState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.net.ssl.SSLException
 
 sealed class ConnectionPhase {
@@ -36,7 +38,10 @@ data class MainUiState(
     val errorMessage: String? = null,
     val inputText: String = "",
     val liveTyping: Boolean = false,
-    val isSubmittingPin: Boolean = false
+    val isSubmittingPin: Boolean = false,
+    val language: String = "system",
+    val theme: String = "system",
+    val updateInfo: TvUpdateInfo? = null
 )
 
 class TvViewModel(application: Application) : AndroidViewModel(application) {
@@ -66,7 +71,11 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val _uiState = MutableStateFlow(
-        MainUiState(lastTv = prefs.getLastTv())
+        MainUiState(
+            lastTv = prefs.getLastTv(),
+            language = prefs.language,
+            theme = prefs.theme
+        )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -84,6 +93,28 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         startDiscovery()
+        checkForUpdates()
+    }
+
+    fun setLanguage(preference: String) {
+        prefs.language = preference
+        _uiState.update { it.copy(language = preference) }
+    }
+
+    fun setTheme(preference: String) {
+        prefs.theme = preference
+        _uiState.update { it.copy(theme = preference) }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) {
+                TvUpdateChecker.check(getApplication())
+            }
+            if (info != null) {
+                _uiState.update { it.copy(updateInfo = info) }
+            }
+        }
     }
 
     fun startDiscovery() {
@@ -211,6 +242,28 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         startDiscovery()
+        checkForUpdates()
+    }
+
+    fun setLanguage(preference: String) {
+        prefs.language = preference
+        _uiState.update { it.copy(language = preference) }
+    }
+
+    fun setTheme(preference: String) {
+        prefs.theme = preference
+        _uiState.update { it.copy(theme = preference) }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) {
+                TvUpdateChecker.check(getApplication())
+            }
+            if (info != null) {
+                _uiState.update { it.copy(updateInfo = info) }
+            }
+        }
     }
 
     fun onInputChanged(newText: String) {

@@ -7,6 +7,9 @@ plugins {
     id("com.google.protobuf")
 }
 
+val envVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 10
+val envVersionName = System.getenv("APP_VERSION_NAME")?.removePrefix("v")?.takeIf { it.isNotBlank() && !it.equals("latest", ignoreCase = true) } ?: "1.1.0"
+
 android {
     namespace = "com.tvkeyboard.app"
     compileSdk = 34
@@ -15,8 +18,8 @@ android {
         applicationId = "com.tvkeyboard.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = envVersionCode
+        versionName = envVersionName
 
         vectorDrawables {
             useSupportLibrary = true

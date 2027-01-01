@@ -2,6 +2,8 @@ package com.tvkeyboard.app
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SpaceBar
 import androidx.compose.material.icons.filled.SubdirectoryArrowLeft
 import androidx.compose.material.icons.filled.Tv
@@ -53,12 +57,14 @@ import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -94,6 +100,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.atv.remote.RemoteProto.RemoteKeyCode
 import com.tvkeyboard.app.ui.ConnectionPhase
 import com.tvkeyboard.app.ui.MainUiState
+import com.tvkeyboard.app.ui.TvStrings
 import com.tvkeyboard.app.ui.TvViewModel
 import com.tvkeyboard.app.ui.theme.TvKeyboardTheme
 
@@ -102,18 +109,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            TvKeyboardTheme {
-                TvKeyboardApp()
-            }
+            TvKeyboardRoot()
         }
+    }
+}
+
+@Composable
+fun TvKeyboardRoot(vm: TvViewModel = viewModel()) {
+    val state by vm.uiState.collectAsState()
+    TvKeyboardTheme(themePreference = state.theme) {
+        TvKeyboardApp(state = state, vm = vm)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TvKeyboardApp(vm: TvViewModel = viewModel()) {
-    val state by vm.uiState.collectAsState()
+fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
+    val str = remember(state.language) { TvStrings.resolve(state.language) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var showSettings by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.errorMessage, state.statusMessage) {
         val message = state.errorMessage ?: state.statusMessage
@@ -123,9 +138,22 @@ fun TvKeyboardApp(vm: TvViewModel = viewModel()) {
         }
     }
 
+    if (showSettings) {
+        SettingsDialog(
+            str = str,
+            currentLanguage = state.language,
+            currentTheme = state.theme,
+            onLanguageSelected = { vm.setLanguage(it) },
+            onThemeSelected = { vm.setTheme(it) },
+            onCheckUpdates = { vm.checkForUpdates() },
+            onDismiss = { showSettings = false }
+        )
+    }
+
     val pairingPhase = state.phase as? ConnectionPhase.PairingRequired
     if (pairingPhase != null) {
         PinPairingDialog(
+            str = str,
             tvName = pairingPhase.name,
             tvHost = pairingPhase.host,
             errorText = pairingPhase.pinError,
@@ -152,15 +180,15 @@ fun TvKeyboardApp(vm: TvViewModel = viewModel()) {
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "TV Клавиатура",
+                                text = str.appTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             val subtitle = when (val phase = state.phase) {
-                                is ConnectionPhase.Connected -> "Подключено: ${phase.name}"
-                                is ConnectionPhase.Connecting -> "Подключение к ${phase.name}..."
-                                is ConnectionPhase.PairingRequired -> "Ожидание PIN-кода..."
-                                is ConnectionPhase.Disconnected -> "Не подключено"
+                                is ConnectionPhase.Connected -> str.connectedTo(phase.name)
+                                is ConnectionPhase.Connecting -> str.connectingTo(phase.name)
+                                is ConnectionPhase.PairingRequired -> str.waitingPin
+                                is ConnectionPhase.Disconnected -> str.disconnected
                             }
                             Text(
                                 text = subtitle,
@@ -179,18 +207,15 @@ fun TvKeyboardApp(vm: TvViewModel = viewModel()) {
                 actions = {
                     if (state.phase is ConnectionPhase.Connected) {
                         IconButton(onClick = { vm.disconnect() }) {
-                            Icon(
-                                imageVector = Icons.Default.LinkOff,
-                                contentDescription = "Отключиться"
-                            )
+                            Icon(Icons.Default.LinkOff, contentDescription = str.disconnect)
                         }
                     } else if (state.phase is ConnectionPhase.Disconnected) {
                         IconButton(onClick = { vm.restartDiscovery() }) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Обновить поиск"
-                            )
+                            Icon(Icons.Default.Refresh, contentDescription = str.refresh)
                         }
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Default.Settings, contentDescription = str.settings)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -199,24 +224,120 @@ fun TvKeyboardApp(vm: TvViewModel = viewModel()) {
             )
         }
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (val phase = state.phase) {
-                is ConnectionPhase.Connected -> ConnectedScreen(state = state, vm = vm)
-                is ConnectionPhase.Connecting -> ConnectingScreen(name = phase.name, host = phase.host) {
-                    vm.disconnect()
+            val update = state.updateInfo
+            if (update != null) {
+                Button(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str.updateAvailable(update.latestTag), fontWeight = FontWeight.SemiBold)
                 }
-                else -> ConnectScreen(state = state, vm = vm)
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (val phase = state.phase) {
+                    is ConnectionPhase.Connected -> ConnectedScreen(str = str, state = state, vm = vm)
+                    is ConnectionPhase.Connecting -> ConnectingScreen(
+                        str = str,
+                        name = phase.name,
+                        host = phase.host
+                    ) { vm.disconnect() }
+                    else -> ConnectScreen(str = str, state = state, vm = vm)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ConnectingScreen(name: String, host: String, onCancel: () -> Unit) {
+private fun SettingsDialog(
+    str: TvStrings,
+    currentLanguage: String,
+    currentTheme: String,
+    onLanguageSelected: (String) -> Unit,
+    onThemeSelected: (String) -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(str.settings) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(str.languageLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = currentLanguage == "system",
+                        onClick = { onLanguageSelected("system") },
+                        label = { Text(str.optSystem, maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = currentLanguage == "en",
+                        onClick = { onLanguageSelected("en") },
+                        label = { Text("EN") }
+                    )
+                    FilterChip(
+                        selected = currentLanguage == "ru",
+                        onClick = { onLanguageSelected("ru") },
+                        label = { Text("RU") }
+                    )
+                }
+
+                Text(str.themeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = currentTheme == "system",
+                        onClick = { onThemeSelected("system") },
+                        label = { Text(str.optThemeSystem, maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = currentTheme == "light",
+                        onClick = { onThemeSelected("light") },
+                        label = { Text(str.optLight, maxLines = 1) }
+                    )
+                    FilterChip(
+                        selected = currentTheme == "dark",
+                        onClick = { onThemeSelected("dark") },
+                        label = { Text(str.optDark, maxLines = 1) }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onCheckUpdates,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(str.checkUpdates)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(str.save)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ConnectingScreen(str: TvStrings, name: String, host: String, onCancel: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -226,24 +347,17 @@ private fun ConnectingScreen(name: String, host: String, onCancel: () -> Unit) {
     ) {
         CircularProgressIndicator()
         Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Подключение к $name",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            text = host,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text(text = str.connectingTo(name), style = MaterialTheme.typography.titleMedium)
+        Text(text = host, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.height(24.dp))
         OutlinedButton(onClick = onCancel) {
-            Text("Отмена")
+            Text(str.cancel)
         }
     }
 }
 
 @Composable
-private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
+private fun ConnectScreen(str: TvStrings, state: MainUiState, vm: TvViewModel) {
     var manualIp by remember { mutableStateOf(state.lastTv?.host ?: "") }
 
     LazyColumn(
@@ -265,14 +379,14 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Подключение по Wi-Fi",
+                            text = str.connectWifiTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Телефон и телевизор должны быть в одной Wi-Fi сети. На ТВ ничего устанавливать не нужно.",
+                        text = str.connectWifiHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -280,7 +394,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
                     OutlinedTextField(
                         value = manualIp,
                         onValueChange = { manualIp = it },
-                        label = { Text("IP-адрес телевизора") },
+                        label = { Text(str.tvIpLabel) },
                         placeholder = { Text("192.168.1.50") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -288,9 +402,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Go
                         ),
-                        keyboardActions = KeyboardActions(
-                            onGo = { vm.connectToTv(manualIp) }
-                        )
+                        keyboardActions = KeyboardActions(onGo = { vm.connectToTv(manualIp) })
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
@@ -298,7 +410,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         enabled = manualIp.isNotBlank()
                     ) {
-                        Text("Подключиться")
+                        Text(str.connect)
                     }
                 }
             }
@@ -308,7 +420,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
         if (last != null) {
             item {
                 Text(
-                    text = "Последнее устройство",
+                    text = str.lastDevice,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
@@ -316,6 +428,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
             }
             item {
                 TvListItem(
+                    selectLabel = str.select,
                     name = last.name,
                     host = last.host,
                     onClick = { vm.connectToTv(last.host, last.name) }
@@ -332,19 +445,16 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Найденные телевизоры",
+                    text = str.foundTvs,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (state.isScanning) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp
-                        )
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Поиск...",
+                            text = str.scanning,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -361,7 +471,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Пока ничего не найдено. Убедитесь, что телевизор включён и находится в той же сети, или введите его IP вручную выше.",
+                        text = str.noneFound,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -371,6 +481,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
         } else {
             items(state.discoveredTvs, key = { it.host }) { tv ->
                 TvListItem(
+                    selectLabel = str.select,
                     name = tv.name,
                     host = tv.host,
                     onClick = { vm.connectToTv(tv.host, tv.name) }
@@ -381,7 +492,7 @@ private fun ConnectScreen(state: MainUiState, vm: TvViewModel) {
 }
 
 @Composable
-private fun TvListItem(name: String, host: String, onClick: () -> Unit) {
+private fun TvListItem(selectLabel: String, name: String, host: String, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -424,7 +535,7 @@ private fun TvListItem(name: String, host: String, onClick: () -> Unit) {
                 )
             }
             Text(
-                text = "Выбрать",
+                text = selectLabel,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -433,7 +544,7 @@ private fun TvListItem(name: String, host: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
+private fun ConnectedScreen(str: TvStrings, state: MainUiState, vm: TvViewModel) {
     val context = LocalContext.current
 
     Column(
@@ -443,7 +554,6 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Keyboard Input Card
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -455,7 +565,7 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Ввод текста на ТВ",
+                        text = str.textInputTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -476,13 +586,13 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                     value = state.inputText,
                     onValueChange = { vm.onInputChanged(it) },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Введите текст с клавиатуры телефона...") },
+                    placeholder = { Text(str.textInputPlaceholder) },
                     minLines = 2,
                     maxLines = 4,
                     trailingIcon = {
                         if (state.inputText.isNotEmpty()) {
                             IconButton(onClick = { vm.clearInput() }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Очистить")
+                                Icon(Icons.Default.Clear, contentDescription = str.clear)
                             }
                         }
                     },
@@ -490,9 +600,7 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Send
                     ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { vm.sendCurrentText(pressEnterAfter = true) }
-                    )
+                    keyboardActions = KeyboardActions(onSend = { vm.sendCurrentText(pressEnterAfter = true) })
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -506,23 +614,15 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                         modifier = Modifier.weight(1f),
                         enabled = state.inputText.isNotEmpty()
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Отправить")
+                        Text(str.send)
                     }
                     FilledTonalButton(
                         onClick = { vm.sendCurrentText(pressEnterAfter = true) },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.SubdirectoryArrowLeft,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.Default.SubdirectoryArrowLeft, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("+ Enter")
                     }
@@ -530,7 +630,6 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Quick editing row: Paste, Backspace, Space, Enter
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -539,17 +638,15 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                     FilledTonalIconButton(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-                        if (!pasted.isNullOrEmpty()) {
-                            vm.onInputChanged(state.inputText + pasted)
-                        }
+                        if (!pasted.isNullOrEmpty()) vm.onInputChanged(state.inputText + pasted)
                     }) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = "Вставить")
+                        Icon(Icons.Default.ContentPaste, contentDescription = str.paste)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_DEL) }) {
-                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Стереть на ТВ")
+                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = str.backspace)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_SPACE) }) {
-                        Icon(Icons.Default.SpaceBar, contentDescription = "Пробел")
+                        Icon(Icons.Default.SpaceBar, contentDescription = str.space)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_ENTER) }) {
                         Icon(Icons.Default.SubdirectoryArrowLeft, contentDescription = "Enter")
@@ -564,25 +661,18 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text(text = str.liveTyping, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "Живой ввод",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = "Отправлять символы сразу при наборе",
+                            text = str.liveTypingSub,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(
-                        checked = state.liveTyping,
-                        onCheckedChange = { vm.toggleLiveTyping(it) }
-                    )
+                    Switch(checked = state.liveTyping, onCheckedChange = { vm.toggleLiveTyping(it) })
                 }
             }
         }
 
-        // Compact Navigation & Remote Card
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -594,30 +684,24 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Top utility row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_POWER) }) {
-                        Icon(
-                            Icons.Default.PowerSettingsNew,
-                            contentDescription = "Питание",
-                            tint = MaterialTheme.colorScheme.error
-                        )
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = str.power, tint = MaterialTheme.colorScheme.error)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_SEARCH) }) {
-                        Icon(Icons.Default.Search, contentDescription = "Поиск")
+                        Icon(Icons.Default.Search, contentDescription = str.search)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_BACK) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = str.back)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_HOME) }) {
-                        Icon(Icons.Default.Home, contentDescription = "Домой")
+                        Icon(Icons.Default.Home, contentDescription = str.home)
                     }
                 }
 
-                // D-Pad
                 IconButton(
                     onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_DPAD_UP) },
                     modifier = Modifier
@@ -625,7 +709,7 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Вверх", modifier = Modifier.size(32.dp))
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = str.up, modifier = Modifier.size(32.dp))
                 }
 
                 Row(
@@ -639,7 +723,7 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Влево", modifier = Modifier.size(32.dp))
+                        Icon(Icons.Default.KeyboardArrowLeft, contentDescription = str.left, modifier = Modifier.size(32.dp))
                     }
                     Button(
                         onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_DPAD_CENTER) },
@@ -656,7 +740,7 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Вправо", modifier = Modifier.size(32.dp))
+                        Icon(Icons.Default.KeyboardArrowRight, contentDescription = str.right, modifier = Modifier.size(32.dp))
                     }
                 }
 
@@ -667,22 +751,21 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Вниз", modifier = Modifier.size(32.dp))
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = str.down, modifier = Modifier.size(32.dp))
                 }
 
-                // Volume row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_VOLUME_DOWN) }) {
-                        Icon(Icons.Default.VolumeDown, contentDescription = "Тише")
+                        Icon(Icons.Default.VolumeDown, contentDescription = str.volDown)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_VOLUME_MUTE) }) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = "Без звука")
+                        Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = str.volMute)
                     }
                     FilledTonalIconButton(onClick = { vm.sendKey(RemoteKeyCode.KEYCODE_VOLUME_UP) }) {
-                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Громче")
+                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = str.volUp)
                     }
                 }
             }
@@ -692,6 +775,7 @@ private fun ConnectedScreen(state: MainUiState, vm: TvViewModel) {
 
 @Composable
 private fun PinPairingDialog(
+    str: TvStrings,
     tvName: String,
     tvHost: String,
     errorText: String?,
@@ -703,20 +787,16 @@ private fun PinPairingDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onCancel() },
-        title = { Text("Введите код с экрана ТВ") },
+        title = { Text(str.pinDialogTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "На экране «$tvName» ($tvHost) появился 6-значный код сопряжения (цифры 0–9 и буквы A–F).",
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text(text = str.pinDialogBody(tvName, tvHost), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { value ->
-                        val filtered = value.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(6)
-                        pin = filtered
+                        pin = value.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(6)
                     },
-                    label = { Text("PIN-код (6 символов)") },
+                    label = { Text(str.pinLabel) },
                     placeholder = { Text("A1B2C3") },
                     singleLine = true,
                     isError = errorText != null,
@@ -726,9 +806,7 @@ private fun PinPairingDialog(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (pin.length == 6 && !isSubmitting) onSubmit(pin)
-                        }
+                        onDone = { if (pin.length == 6 && !isSubmitting) onSubmit(pin) }
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -740,18 +818,15 @@ private fun PinPairingDialog(
                 enabled = pin.length == 6 && !isSubmitting
             ) {
                 if (isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
-                    )
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Подтвердить")
+                    Text(str.confirm)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onCancel, enabled = !isSubmitting) {
-                Text("Отмена")
+                Text(str.cancel)
             }
         }
     )

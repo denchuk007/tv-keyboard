@@ -10,6 +10,14 @@ data class SavedTv(
 class TvPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("tv_keyboard_prefs", Context.MODE_PRIVATE)
 
+    var language: String
+        get() = prefs.getString(KEY_LANGUAGE, "system")?.trim() ?: "system"
+        set(value) { prefs.edit().putString(KEY_LANGUAGE, value.trim()).apply() }
+
+    var theme: String
+        get() = prefs.getString(KEY_THEME, "system")?.trim() ?: "system"
+        set(value) { prefs.edit().putString(KEY_THEME, value.trim()).apply() }
+
     fun saveLastTv(host: String, name: String) {
         prefs.edit()
             .putString(KEY_HOST, host)
@@ -44,5 +52,7 @@ class TvPreferences(context: Context) {
         private const val KEY_HOST = "last_tv_host"
         private const val KEY_NAME = "last_tv_name"
         private const val KEY_PAIRED_HOSTS = "paired_hosts"
+        private const val KEY_LANGUAGE = "app_language"
+        private const val KEY_THEME = "app_theme"
     }
 }
