@@ -42,7 +42,9 @@ data class MainUiState(
     val language: String = "system",
     val theme: String = "system",
     val updateInfo: TvUpdateInfo? = null,
-    val updateDownloadPct: Int? = null
+    val updateDownloadPct: Int? = null,
+    val isCheckingUpdates: Boolean = false,
+    val updateCheckedNoNew: Boolean = false
 )
 
 class TvViewModel(application: Application) : AndroidViewModel(application) {
@@ -81,6 +83,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var lastSentLiveText = ""
+    private var lastUpdateCheckMs = 0L
+    val currentVersion: String = TvUpdateChecker.getCurrentVersion(application)
 
     init {
         viewModelScope.launch {
@@ -107,13 +111,24 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(theme = preference) }
     }
 
-    fun checkForUpdates() {
+    fun checkForUpdates(force: Boolean = true, showUpToDate: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastUpdateCheckMs < 15 * 60 * 1000L) return
+        if (_uiState.value.isCheckingUpdates) return
+        lastUpdateCheckMs = now
+        if (showUpToDate) {
+            _uiState.update { it.copy(isCheckingUpdates = true, updateCheckedNoNew = false) }
+        }
         viewModelScope.launch {
             val info = withContext(Dispatchers.IO) {
                 TvUpdateChecker.check(getApplication())
             }
-            if (info != null) {
-                _uiState.update { it.copy(updateInfo = info) }
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdates = false,
+                    updateInfo = info ?: it.updateInfo,
+                    updateCheckedNoNew = showUpToDate && info == null
+                )
             }
         }
     }

@@ -75,6 +75,11 @@ class TvStrings(val isRu: Boolean) {
     else
         "Allow installing updates, then tap again"
     val checkUpdates get() = if (isRu) "Проверить обновления" else "Check for updates"
+    val checkingUpdates get() = if (isRu) "Проверка..." else "Checking..."
+    fun upToDate(ver: String) = if (isRu) "✓ Установлена последняя версия (v$ver)" else "✓ You have the latest version (v$ver)"
+    val sectionAppearance get() = if (isRu) "Внешний вид и язык" else "Appearance & Language"
+    val sectionUpdates get() = if (isRu) "Обновления и о программе" else "Updates & About"
+    fun versionLabel(ver: String) = if (isRu) "Версия v$ver" else "Version v$ver"
 
     companion object {
         fun resolve(preference: String): TvStrings {

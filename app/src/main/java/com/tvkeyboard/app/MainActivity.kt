@@ -50,6 +50,8 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.SpaceBar
 import androidx.compose.material.icons.filled.SubdirectoryArrowLeft
 import androidx.compose.material.icons.filled.Tv
@@ -80,6 +82,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -90,6 +93,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -128,7 +134,19 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
     val str = remember(state.language) { TvStrings.resolve(state.language) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var showSettings by remember { mutableStateOf(false) }
+
+    // Re-check for updates automatically whenever the app returns to foreground (throttled to 15 min)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.checkForUpdates(force = false, showUpToDate = false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(state.errorMessage, state.statusMessage) {
         val message = state.errorMessage ?: state.statusMessage
@@ -139,15 +157,26 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
     }
 
     if (showSettings) {
-        SettingsDialog(
+        TvSettingsScreen(
             str = str,
-            currentLanguage = state.language,
-            currentTheme = state.theme,
+            state = state,
+            currentVersion = vm.currentVersion,
             onLanguageSelected = { vm.setLanguage(it) },
             onThemeSelected = { vm.setTheme(it) },
-            onCheckUpdates = { vm.checkForUpdates() },
-            onDismiss = { showSettings = false }
+            onCheckUpdates = { vm.checkForUpdates(force = true, showUpToDate = true) },
+            onDownloadUpdate = {
+                val u = state.updateInfo
+                if (u != null) {
+                    if (u.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+                        vm.downloadAndInstallUpdate(str.updateInstallPerm)
+                    } else {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.downloadUrl)))
+                    }
+                }
+            },
+            onBack = { showSettings = false }
         )
+        return
     }
 
     val pairingPhase = state.phase as? ConnectionPhase.PairingRequired
@@ -277,75 +306,150 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsDialog(
+private fun TvSettingsScreen(
     str: TvStrings,
-    currentLanguage: String,
-    currentTheme: String,
+    state: MainUiState,
+    currentVersion: String,
     onLanguageSelected: (String) -> Unit,
     onThemeSelected: (String) -> Unit,
     onCheckUpdates: () -> Unit,
-    onDismiss: () -> Unit
+    onDownloadUpdate: () -> Unit,
+    onBack: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(str.settings) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(str.languageLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = currentLanguage == "system",
-                        onClick = { onLanguageSelected("system") },
-                        label = { Text(str.optSystem, maxLines = 1) }
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = str.back)
+                    }
+                },
+                title = {
+                    Text(
+                        text = str.settings,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    FilterChip(
-                        selected = currentLanguage == "en",
-                        onClick = { onLanguageSelected("en") },
-                        label = { Text("EN") }
-                    )
-                    FilterChip(
-                        selected = currentLanguage == "ru",
-                        onClick = { onLanguageSelected("ru") },
-                        label = { Text("RU") }
-                    )
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Card 1: Appearance & Language
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(str.sectionAppearance, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
 
-                Text(str.themeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = currentTheme == "system",
-                        onClick = { onThemeSelected("system") },
-                        label = { Text(str.optThemeSystem, maxLines = 1) }
-                    )
-                    FilterChip(
-                        selected = currentTheme == "light",
-                        onClick = { onThemeSelected("light") },
-                        label = { Text(str.optLight, maxLines = 1) }
-                    )
-                    FilterChip(
-                        selected = currentTheme == "dark",
-                        onClick = { onThemeSelected("dark") },
-                        label = { Text(str.optDark, maxLines = 1) }
-                    )
-                }
+                    Text(str.languageLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("system" to str.optSystem, "en" to "English", "ru" to "Русский").forEach { (code, label) ->
+                            FilterChip(
+                                modifier = Modifier.weight(1f),
+                                selected = state.language == code,
+                                onClick = { onLanguageSelected(code) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
 
-                OutlinedButton(
-                    onClick = onCheckUpdates,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(str.checkUpdates)
+                    Text(str.themeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("system" to str.optThemeSystem, "light" to str.optLight, "dark" to str.optDark).forEach { (code, label) ->
+                            FilterChip(
+                                modifier = Modifier.weight(1f),
+                                selected = state.theme == code,
+                                onClick = { onThemeSelected(code) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(str.save)
+
+            // Card 2: Updates & About
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(str.sectionUpdates, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(str.versionLabel(currentVersion), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+
+                    val update = state.updateInfo
+                    val pct = state.updateDownloadPct
+                    if (update != null) {
+                        Button(
+                            onClick = onDownloadUpdate,
+                            enabled = pct == null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (pct != null) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSecondary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(str.updateDownloading(pct), fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(str.updateAvailable(update.latestTag), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onCheckUpdates,
+                        enabled = !state.isCheckingUpdates,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.isCheckingUpdates) str.checkingUpdates else str.checkUpdates)
+                    }
+
+                    if (state.updateCheckedNoNew) {
+                        Text(
+                            text = str.upToDate(currentVersion),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
