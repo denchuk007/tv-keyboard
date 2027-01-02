@@ -7,7 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Unified QuickBeam / TV Keyboard Dark Slate palette
+// Unified Dark Slate palette
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF2563EB),
     onPrimary = Color(0xFFFFFFFF),
@@ -22,12 +22,12 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFF1F5F9),
     surfaceVariant = Color(0xFF141D2E),
     onSurfaceVariant = Color(0xFF94A3B8),
-    error = Color(0xFFDC2626),
-    onError = Color(0xFFFFFFFF),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF450A0A),
     outline = Color(0xFF334155)
 )
 
-// Unified QuickBeam / TV Keyboard Light Slate palette
+// Unified Light Cool Slate palette (Option A)
 private val LightColors = lightColorScheme(
     primary = Color(0xFF2563EB),
     onPrimary = Color(0xFFFFFFFF),
@@ -36,7 +36,7 @@ private val LightColors = lightColorScheme(
     secondary = Color(0xFF059669),
     onSecondary = Color(0xFFFFFFFF),
     tertiary = Color(0xFF0284C7),
-    background = Color(0xFFF8FAFC),
+    background = Color(0xFFE8EEF5),
     onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF0F172A),
@@ -44,7 +44,7 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = Color(0xFF475569),
     error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
-    outline = Color(0xFFCBD5E1)
+    outline = Color(0xFFC2CEDE)
 )
 
 @Composable

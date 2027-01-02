@@ -10,6 +10,7 @@ class TvStrings(val isRu: Boolean) {
     val disconnected get() = if (isRu) "Не подключено" else "Disconnected"
     val disconnect get() = if (isRu) "Отключиться" else "Disconnect"
     val refresh get() = if (isRu) "Обновить поиск" else "Refresh discovery"
+    val exit get() = if (isRu) "Выход" else "Exit"
     val settings get() = if (isRu) "Настройки" else "Settings"
     val cancel get() = if (isRu) "Отмена" else "Cancel"
     val save get() = if (isRu) "Сохранить" else "Save"

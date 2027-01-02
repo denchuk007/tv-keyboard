@@ -246,6 +246,17 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Default.Settings, contentDescription = str.settings)
                     }
+                    IconButton(onClick = {
+                        vm.disconnect()
+                        (context as? ComponentActivity)?.finishAndRemoveTask()
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }) {
+                        Icon(
+                            Icons.Default.PowerSettingsNew,
+                            contentDescription = str.exit,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
