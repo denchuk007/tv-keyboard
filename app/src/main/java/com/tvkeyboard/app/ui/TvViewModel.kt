@@ -41,7 +41,8 @@ data class MainUiState(
     val isSubmittingPin: Boolean = false,
     val language: String = "system",
     val theme: String = "system",
-    val updateInfo: TvUpdateInfo? = null
+    val updateInfo: TvUpdateInfo? = null,
+    val updateDownloadPct: Int? = null
 )
 
 class TvViewModel(application: Application) : AndroidViewModel(application) {
@@ -113,6 +114,33 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (info != null) {
                 _uiState.update { it.copy(updateInfo = info) }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(permHint: String) {
+        val info = _uiState.value.updateInfo ?: return
+        if (_uiState.value.updateDownloadPct != null) return
+        _uiState.update { it.copy(updateDownloadPct = 0) }
+        viewModelScope.launch {
+            try {
+                val apk = withContext(Dispatchers.IO) {
+                    TvUpdateChecker.downloadApk(getApplication(), info) { pct ->
+                        _uiState.update { it.copy(updateDownloadPct = pct) }
+                    }
+                }
+                _uiState.update { it.copy(updateDownloadPct = null) }
+                val launched = TvUpdateChecker.installApk(getApplication(), apk)
+                if (!launched) {
+                    _uiState.update { it.copy(statusMessage = permHint) }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        updateDownloadPct = null,
+                        errorMessage = e.message ?: "Update failed"
+                    )
+                }
             }
         }
     }

@@ -69,6 +69,11 @@ class TvStrings(val isRu: Boolean) {
     val optDark get() = if (isRu) "Тёмная" else "Dark"
 
     fun updateAvailable(tag: String) = if (isRu) "Доступно обновление: $tag" else "Update available: $tag"
+    fun updateDownloading(pct: Int) = if (isRu) "Скачивание... $pct%" else "Downloading... $pct%"
+    val updateInstallPerm get() = if (isRu)
+        "Разрешите установку обновлений и нажмите кнопку снова"
+    else
+        "Allow installing updates, then tap again"
     val checkUpdates get() = if (isRu) "Проверить обновления" else "Check for updates"
 
     companion object {

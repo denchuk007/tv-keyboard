@@ -231,10 +231,16 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
         ) {
             val update = state.updateInfo
             if (update != null) {
+                val pct = state.updateDownloadPct
                 Button(
                     onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
+                        if (update.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+                            vm.downloadAndInstallUpdate(str.updateInstallPerm)
+                        } else {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
+                        }
                     },
+                    enabled = pct == null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.secondary,
                         contentColor = MaterialTheme.colorScheme.onSecondary
@@ -244,9 +250,15 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(str.updateAvailable(update.latestTag), fontWeight = FontWeight.SemiBold)
+                    if (pct != null) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSecondary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(str.updateDownloading(pct), fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(str.updateAvailable(update.latestTag), fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
