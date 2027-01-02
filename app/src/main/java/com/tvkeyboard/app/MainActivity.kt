@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
@@ -110,6 +111,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.atv.remote.RemoteProto.RemoteKeyCode
+import com.tvkeyboard.app.media.MediaBrowserOverlay
 import com.tvkeyboard.app.ui.ConnectionPhase
 import com.tvkeyboard.app.ui.MainUiState
 import com.tvkeyboard.app.ui.TvStrings
@@ -814,8 +816,36 @@ private fun ConnectedScreen(str: TvStrings, state: MainUiState, vm: TvViewModel)
             }
         }
 
-        // Open link on TV card
+        // Open link / media browser on TV card
         var linkText by remember { mutableStateOf("") }
+        var mediaBrowserUrl by remember { mutableStateOf<String?>(null) }
+
+        if (mediaBrowserUrl != null) {
+            Dialog(
+                onDismissRequest = { mediaBrowserUrl = null },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                MediaBrowserOverlay(
+                    str = str,
+                    initialUrl = mediaBrowserUrl.orEmpty(),
+                    isCasting = state.isCasting,
+                    onCastStream = { stream ->
+                        vm.castStreamToTv(stream)
+                    },
+                    onOpenInTvBrowser = { stream ->
+                        vm.openStreamInTvBrowser(stream)
+                    },
+                    onOpenPageOnTv = { pageUrl ->
+                        vm.openLink(pageUrl)
+                    },
+                    onClose = { mediaBrowserUrl = null }
+                )
+            }
+        }
+
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -848,9 +878,18 @@ private fun ConnectedScreen(str: TvStrings, state: MainUiState, vm: TvViewModel)
                     placeholder = { Text("https://...") },
                     singleLine = true,
                     trailingIcon = {
-                        if (linkText.isNotEmpty()) {
-                            IconButton(onClick = { linkText = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = str.clear)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                                if (!pasted.isNullOrEmpty()) linkText = pasted
+                            }) {
+                                Icon(Icons.Default.ContentPaste, contentDescription = str.paste)
+                            }
+                            if (linkText.isNotEmpty()) {
+                                IconButton(onClick = { linkText = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = str.clear)
+                                }
                             }
                         }
                     },
@@ -859,7 +898,9 @@ private fun ConnectedScreen(str: TvStrings, state: MainUiState, vm: TvViewModel)
                         imeAction = ImeAction.Go
                     ),
                     keyboardActions = KeyboardActions(
-                        onGo = { vm.openLink(linkText) }
+                        onGo = {
+                            if (linkText.isNotBlank()) mediaBrowserUrl = linkText.trim()
+                        }
                     )
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -867,31 +908,43 @@ private fun ConnectedScreen(str: TvStrings, state: MainUiState, vm: TvViewModel)
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilledTonalButton(
+                    Button(
                         onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-                            if (!pasted.isNullOrEmpty()) {
-                                linkText = pasted
-                                vm.openLink(pasted)
+                            val candidate = linkText.trim().ifEmpty {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                            }
+                            if (candidate.isNotEmpty()) {
+                                linkText = candidate
+                                mediaBrowserUrl = candidate
                             } else {
                                 vm.openLink("")
                             }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(str.openLinkPasteOpen, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(str.openLinkBrowseMedia, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Button(
-                        onClick = { vm.openLink(linkText) },
-                        modifier = Modifier.weight(1f),
-                        enabled = linkText.isNotBlank()
+                    FilledTonalButton(
+                        onClick = {
+                            val candidate = linkText.trim().ifEmpty {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                            }
+                            if (candidate.isNotEmpty()) {
+                                linkText = candidate
+                                vm.openLink(candidate)
+                            } else {
+                                vm.openLink("")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(str.openLinkButton, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(str.openLinkPasteOpen, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

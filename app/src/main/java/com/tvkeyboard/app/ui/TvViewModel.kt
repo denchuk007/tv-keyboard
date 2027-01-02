@@ -8,6 +8,9 @@ import com.tvkeyboard.app.data.SavedTv
 import com.tvkeyboard.app.data.TvPreferences
 import com.tvkeyboard.app.discovery.DiscoveredTv
 import com.tvkeyboard.app.discovery.TvDiscovery
+import com.tvkeyboard.app.media.CastSender
+import com.tvkeyboard.app.media.DetectedStream
+import com.tvkeyboard.app.media.LocalMediaProxy
 import com.tvkeyboard.app.protocol.CertificateManager
 import com.tvkeyboard.app.protocol.PairingClient
 import com.tvkeyboard.app.protocol.RemoteClient
@@ -44,7 +47,8 @@ data class MainUiState(
     val updateInfo: TvUpdateInfo? = null,
     val updateDownloadPct: Int? = null,
     val isCheckingUpdates: Boolean = false,
-    val updateCheckedNoNew: Boolean = false
+    val updateCheckedNoNew: Boolean = false,
+    val isCasting: Boolean = false
 )
 
 class TvViewModel(application: Application) : AndroidViewModel(application) {
@@ -53,6 +57,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private val certificateManager = CertificateManager(application)
     private val pairingClient = PairingClient(certificateManager)
     private val discovery = TvDiscovery(application)
+    private val mediaProxy = LocalMediaProxy()
+    private val castSender = CastSender()
 
     private val remoteClient = RemoteClient(
         certificateManager = certificateManager,
@@ -275,6 +281,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnect() {
         pairingClient.close()
+        castSender.disconnect()
         remoteClient.disconnect(silent = true)
         lastSentLiveText = ""
         _uiState.update {
@@ -395,6 +402,65 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun castStreamToTv(stream: DetectedStream) {
+        val str = TvStrings.resolve(_uiState.value.language)
+        val connected = _uiState.value.phase as? ConnectionPhase.Connected ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCasting = true) }
+            try {
+                val endpoints = mediaProxy.registerStream(stream, viewModelScope)
+                if (endpoints == null) {
+                    _uiState.update { it.copy(isCasting = false, errorMessage = str.mediaNoLanIp) }
+                    return@launch
+                }
+                try {
+                    castSender.castMedia(
+                        tvHost = connected.host,
+                        mediaUrl = endpoints.streamUrl,
+                        contentType = stream.contentType,
+                        title = stream.title,
+                        scope = viewModelScope
+                    )
+                    _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaCastStarted) }
+                } catch (_: Exception) {
+                    // Fallback if built-in Chromecast port 8009 is unavailable on this TV box
+                    remoteClient.launchAppLink(endpoints.playerPageUrl)
+                    _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCasting = false,
+                        errorMessage = "${str.linkSendError}: ${e.message ?: ""}".trimEnd(':', ' ')
+                    )
+                }
+            }
+        }
+    }
+
+    fun openStreamInTvBrowser(stream: DetectedStream) {
+        val str = TvStrings.resolve(_uiState.value.language)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCasting = true) }
+            try {
+                val endpoints = mediaProxy.registerStream(stream, viewModelScope)
+                if (endpoints == null) {
+                    _uiState.update { it.copy(isCasting = false, errorMessage = str.mediaNoLanIp) }
+                    return@launch
+                }
+                remoteClient.launchAppLink(endpoints.playerPageUrl)
+                _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCasting = false,
+                        errorMessage = "${str.linkSendError}: ${e.message ?: ""}".trimEnd(':', ' ')
+                    )
+                }
+            }
+        }
+    }
+
     private suspend fun openRemoteSession(host: String, name: String) {
         remoteClient.connect(host = host, scope = viewModelScope)
         prefs.saveLastTv(host, name)
@@ -413,6 +479,8 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         discovery.stop()
         pairingClient.close()
+        castSender.disconnect()
+        mediaProxy.stop()
         remoteClient.disconnect(silent = true)
     }
 }
