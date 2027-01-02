@@ -109,6 +109,8 @@ import com.tvkeyboard.app.ui.MainUiState
 import com.tvkeyboard.app.ui.TvStrings
 import com.tvkeyboard.app.ui.TvViewModel
 import com.tvkeyboard.app.ui.theme.TvKeyboardTheme
+import com.tvkeyboard.app.ui.theme.softFilterChipBorder
+import com.tvkeyboard.app.ui.theme.softFilterChipColors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -372,10 +374,14 @@ private fun TvSettingsScreen(
                     Text(str.languageLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("system" to str.optSystem, "en" to "English", "ru" to "Русский").forEach { (code, label) ->
+                            val selected = state.language == code
                             FilterChip(
                                 modifier = Modifier.weight(1f),
-                                selected = state.language == code,
+                                selected = selected,
                                 onClick = { onLanguageSelected(code) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = softFilterChipColors(),
+                                border = softFilterChipBorder(enabled = true, selected = selected),
                                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             )
                         }
@@ -384,10 +390,14 @@ private fun TvSettingsScreen(
                     Text(str.themeLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("system" to str.optThemeSystem, "light" to str.optLight, "dark" to str.optDark).forEach { (code, label) ->
+                            val selected = state.theme == code
                             FilterChip(
                                 modifier = Modifier.weight(1f),
-                                selected = state.theme == code,
+                                selected = selected,
                                 onClick = { onThemeSelected(code) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = softFilterChipColors(),
+                                border = softFilterChipBorder(enabled = true, selected = selected),
                                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             )
                         }
