@@ -368,6 +368,33 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openLink(rawUrl: String) {
+        val str = TvStrings.resolve(_uiState.value.language)
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = str.linkEmpty) }
+            return
+        }
+        val normalized = when {
+            trimmed.contains("://") -> trimmed
+            trimmed.contains('.') && !trimmed.contains(' ') -> "https://$trimmed"
+            else -> {
+                _uiState.update { it.copy(errorMessage = str.linkInvalid) }
+                return
+            }
+        }
+        viewModelScope.launch {
+            try {
+                remoteClient.launchAppLink(normalized)
+                _uiState.update { it.copy(statusMessage = str.linkSent) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(errorMessage = "${str.linkSendError}: ${e.message ?: ""}".trimEnd(':', ' '))
+                }
+            }
+        }
+    }
+
     private suspend fun openRemoteSession(host: String, name: String) {
         remoteClient.connect(host = host, scope = viewModelScope)
         prefs.saveLastTv(host, name)

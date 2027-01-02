@@ -43,6 +43,15 @@ class TvStrings(val isRu: Boolean) {
     val liveTyping get() = if (isRu) "Живой ввод" else "Live typing"
     val liveTypingSub get() = if (isRu) "Отправлять символы сразу при наборе" else "Send characters immediately as you type"
 
+    val openLinkTitle get() = if (isRu) "Открыть ссылку на ТВ" else "Open link on TV"
+    val openLinkHint get() = if (isRu) "Откроется в приложении или браузере на телевизоре" else "Opens in an app or browser on the TV"
+    val openLinkPasteOpen get() = if (isRu) "Из буфера" else "From clipboard"
+    val openLinkButton get() = if (isRu) "Открыть" else "Open"
+    val linkSent get() = if (isRu) "Ссылка отправлена на ТВ" else "Link sent to TV"
+    val linkEmpty get() = if (isRu) "Вставьте или введите ссылку" else "Paste or enter a link"
+    val linkInvalid get() = if (isRu) "Некорректная ссылка" else "Invalid link"
+    val linkSendError get() = if (isRu) "Не удалось открыть ссылку" else "Failed to open link"
+
     val power get() = if (isRu) "Питание" else "Power"
     val search get() = if (isRu) "Поиск" else "Search"
     val back get() = if (isRu) "Назад" else "Back"

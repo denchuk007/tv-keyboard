@@ -1,5 +1,6 @@
 package com.tvkeyboard.app.protocol
 
+import com.google.atv.remote.RemoteProto.RemoteAppLinkLaunchRequest
 import com.google.atv.remote.RemoteProto.RemoteConfigure
 import com.google.atv.remote.RemoteProto.RemoteDeviceInfo
 import com.google.atv.remote.RemoteProto.RemoteDirection
@@ -139,6 +140,19 @@ class RemoteClient(
                 RemoteKeyInject.newBuilder()
                     .setKeyCode(keyCode)
                     .setDirection(direction)
+                    .build()
+            )
+            .build()
+        sendMessage(msg)
+    }
+
+    suspend fun launchAppLink(url: String) = withContext(Dispatchers.IO) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return@withContext
+        val msg = RemoteMessage.newBuilder()
+            .setRemoteAppLinkLaunchRequest(
+                RemoteAppLinkLaunchRequest.newBuilder()
+                    .setAppLink(trimmed)
                     .build()
             )
             .build()
