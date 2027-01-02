@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -102,15 +104,21 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.atv.remote.RemoteProto.RemoteKeyCode
 import com.tvkeyboard.app.ui.ConnectionPhase
 import com.tvkeyboard.app.ui.MainUiState
 import com.tvkeyboard.app.ui.TvStrings
 import com.tvkeyboard.app.ui.TvViewModel
+import com.tvkeyboard.app.ui.theme.QbAppHeader
+import com.tvkeyboard.app.ui.theme.QbHeaderIconButton
+import com.tvkeyboard.app.ui.theme.QbSettingsHeader
 import com.tvkeyboard.app.ui.theme.TvKeyboardTheme
 import com.tvkeyboard.app.ui.theme.softFilterChipBorder
 import com.tvkeyboard.app.ui.theme.softFilterChipColors
+import com.tvkeyboard.app.ui.theme.softSwitchColors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -159,26 +167,38 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
     }
 
     if (showSettings) {
-        TvSettingsScreen(
-            str = str,
-            state = state,
-            currentVersion = vm.currentVersion,
-            onLanguageSelected = { vm.setLanguage(it) },
-            onThemeSelected = { vm.setTheme(it) },
-            onCheckUpdates = { vm.checkForUpdates(force = true, showUpToDate = true) },
-            onDownloadUpdate = {
-                val u = state.updateInfo
-                if (u != null) {
-                    if (u.downloadUrl.endsWith(".apk", ignoreCase = true)) {
-                        vm.downloadAndInstallUpdate(str.updateInstallPerm)
-                    } else {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.downloadUrl)))
+        Dialog(
+            onDismissRequest = { showSettings = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            TvSettingsScreen(
+                str = str,
+                state = state,
+                currentVersion = vm.currentVersion,
+                onLanguageSelected = { vm.setLanguage(it) },
+                onThemeSelected = { vm.setTheme(it) },
+                onCheckUpdates = { vm.checkForUpdates(force = true, showUpToDate = true) },
+                onDownloadUpdate = {
+                    val u = state.updateInfo
+                    if (u != null) {
+                        if (u.downloadUrl.endsWith(".apk", ignoreCase = true)) {
+                            vm.downloadAndInstallUpdate(str.updateInstallPerm)
+                        } else {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.downloadUrl)))
+                        }
                     }
+                },
+                onBack = { showSettings = false },
+                onExit = {
+                    vm.disconnect()
+                    (context as? ComponentActivity)?.finishAndRemoveTask()
+                    android.os.Process.killProcess(android.os.Process.myPid())
                 }
-            },
-            onBack = { showSettings = false }
-        )
-        return
+            )
+        }
     }
 
     val pairingPhase = state.phase as? ConnectionPhase.PairingRequired
@@ -200,70 +220,52 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
             .imePadding(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Tv,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = str.appTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            val subtitle = when (val phase = state.phase) {
-                                is ConnectionPhase.Connected -> str.connectedTo(phase.name)
-                                is ConnectionPhase.Connecting -> str.connectingTo(phase.name)
-                                is ConnectionPhase.PairingRequired -> str.waitingPin
-                                is ConnectionPhase.Disconnected -> str.disconnected
-                            }
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (state.phase is ConnectionPhase.Connected) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+            val subtitle = when (val phase = state.phase) {
+                is ConnectionPhase.Connected -> str.connectedTo(phase.name)
+                is ConnectionPhase.Connecting -> str.connectingTo(phase.name)
+                is ConnectionPhase.PairingRequired -> str.waitingPin
+                is ConnectionPhase.Disconnected -> str.disconnected
+            }
+            QbAppHeader(
+                icon = Icons.Default.Tv,
+                title = str.appTitle,
+                subtitle = subtitle,
+                subtitleColor = if (state.phase is ConnectionPhase.Connected) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                actions = {
-                    if (state.phase is ConnectionPhase.Connected) {
-                        IconButton(onClick = { vm.disconnect() }) {
-                            Icon(Icons.Default.LinkOff, contentDescription = str.disconnect)
-                        }
-                    } else if (state.phase is ConnectionPhase.Disconnected) {
-                        IconButton(onClick = { vm.restartDiscovery() }) {
-                            Icon(Icons.Default.Refresh, contentDescription = str.refresh)
-                        }
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = str.settings)
-                    }
-                    IconButton(onClick = {
+                modifier = Modifier.statusBarsPadding()
+            ) {
+                if (state.phase is ConnectionPhase.Connected) {
+                    QbHeaderIconButton(
+                        icon = Icons.Default.LinkOff,
+                        contentDescription = str.disconnect,
+                        onClick = { vm.disconnect() }
+                    )
+                } else if (state.phase is ConnectionPhase.Disconnected) {
+                    QbHeaderIconButton(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = str.refresh,
+                        onClick = { vm.restartDiscovery() }
+                    )
+                }
+                QbHeaderIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = str.settings,
+                    onClick = { showSettings = true }
+                )
+                QbHeaderIconButton(
+                    icon = Icons.Default.PowerSettingsNew,
+                    contentDescription = str.exit,
+                    danger = true,
+                    onClick = {
                         vm.disconnect()
                         (context as? ComponentActivity)?.finishAndRemoveTask()
                         android.os.Process.killProcess(android.os.Process.myPid())
-                    }) {
-                        Icon(
-                            Icons.Default.PowerSettingsNew,
-                            contentDescription = str.exit,
-                            tint = MaterialTheme.colorScheme.error
-                        )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
                 )
-            )
+            }
         }
     ) { padding ->
         Column(
@@ -319,7 +321,6 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TvSettingsScreen(
     str: TvStrings,
@@ -329,36 +330,32 @@ private fun TvSettingsScreen(
     onThemeSelected: (String) -> Unit,
     onCheckUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onExit: () -> Unit
 ) {
-    Scaffold(
+    Surface(
         modifier = Modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = str.back)
-                    }
-                },
-                title = {
-                    Text(
-                        text = str.settings,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-            )
-        }
-    ) { padding ->
+        color = MaterialTheme.colorScheme.background
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .systemBarsPadding()
         ) {
+            QbSettingsHeader(
+                title = str.settings,
+                backContentDescription = str.back,
+                exitContentDescription = str.exit,
+                onBack = onBack,
+                onExit = onExit
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             // Card 1: Appearance & Language
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -468,6 +465,7 @@ private fun TvSettingsScreen(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -805,7 +803,11 @@ private fun ConnectedScreen(str: TvStrings, state: MainUiState, vm: TvViewModel)
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = state.liveTyping, onCheckedChange = { vm.toggleLiveTyping(it) })
+                    Switch(
+                        checked = state.liveTyping,
+                        onCheckedChange = { vm.toggleLiveTyping(it) },
+                        colors = softSwitchColors()
+                    )
                 }
             }
         }
