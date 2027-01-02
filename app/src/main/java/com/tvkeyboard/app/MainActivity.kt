@@ -112,6 +112,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.atv.remote.RemoteProto.RemoteKeyCode
 import com.tvkeyboard.app.media.MediaBrowserOverlay
+import com.tvkeyboard.app.protocol.TvPlatform
 import com.tvkeyboard.app.ui.ConnectionPhase
 import com.tvkeyboard.app.ui.MainUiState
 import com.tvkeyboard.app.ui.TvStrings
@@ -218,6 +219,39 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
         )
     }
 
+    val webOsPromptPhase = state.phase as? ConnectionPhase.WebOsPrompt
+    if (webOsPromptPhase != null) {
+        AlertDialog(
+            onDismissRequest = { vm.cancelPairing() },
+            title = { Text(str.lgPromptTitle) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = str.lgPromptBody(webOsPromptPhase.name, webOsPromptPhase.host),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = str.waitingLgConfirm,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { vm.cancelPairing() }) {
+                    Text(str.cancel)
+                }
+            }
+        )
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -225,9 +259,10 @@ fun TvKeyboardApp(state: MainUiState, vm: TvViewModel) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             val subtitle = when (val phase = state.phase) {
-                is ConnectionPhase.Connected -> str.connectedTo(phase.name)
+                is ConnectionPhase.Connected -> "${str.connectedTo(phase.name)} (${phase.platform.badge})"
                 is ConnectionPhase.Connecting -> str.connectingTo(phase.name)
                 is ConnectionPhase.PairingRequired -> str.waitingPin
+                is ConnectionPhase.WebOsPrompt -> str.waitingLgConfirm
                 is ConnectionPhase.Disconnected -> str.disconnected
             }
             QbAppHeader(
@@ -498,6 +533,7 @@ private fun ConnectingScreen(str: TvStrings, name: String, host: String, onCance
 @Composable
 private fun ConnectScreen(str: TvStrings, state: MainUiState, vm: TvViewModel) {
     var manualIp by remember { mutableStateOf(state.lastTv?.host ?: "") }
+    var selectedManualPlatform by remember { mutableStateOf<TvPlatform?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -541,11 +577,34 @@ private fun ConnectScreen(str: TvStrings, state: MainUiState, vm: TvViewModel) {
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Go
                         ),
-                        keyboardActions = KeyboardActions(onGo = { vm.connectToTv(manualIp) })
+                        keyboardActions = KeyboardActions(onGo = { vm.connectToTv(manualIp, manualIp, selectedManualPlatform) })
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val options = listOf(
+                            null to str.tvTypeAuto,
+                            TvPlatform.ANDROID_TV to TvPlatform.ANDROID_TV.badge,
+                            TvPlatform.LG_WEBOS to TvPlatform.LG_WEBOS.badge
+                        )
+                        options.forEach { (plat, label) ->
+                            val selected = selectedManualPlatform == plat
+                            FilterChip(
+                                modifier = Modifier.weight(1f),
+                                selected = selected,
+                                onClick = { selectedManualPlatform = plat },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = softFilterChipColors(),
+                                border = softFilterChipBorder(enabled = true, selected = selected),
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     Button(
-                        onClick = { vm.connectToTv(manualIp) },
+                        onClick = { vm.connectToTv(manualIp, manualIp, selectedManualPlatform) },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = manualIp.isNotBlank()
                     ) {
@@ -570,7 +629,8 @@ private fun ConnectScreen(str: TvStrings, state: MainUiState, vm: TvViewModel) {
                     selectLabel = str.select,
                     name = last.name,
                     host = last.host,
-                    onClick = { vm.connectToTv(last.host, last.name) }
+                    platformBadge = last.platform.badge,
+                    onClick = { vm.connectToTv(last.host, last.name, last.platform) }
                 )
             }
         }
@@ -618,12 +678,13 @@ private fun ConnectScreen(str: TvStrings, state: MainUiState, vm: TvViewModel) {
                 }
             }
         } else {
-            items(state.discoveredTvs, key = { it.host }) { tv ->
+            items(state.discoveredTvs, key = { "${it.platform.id}:${it.host}" }) { tv ->
                 TvListItem(
                     selectLabel = str.select,
                     name = tv.name,
                     host = tv.host,
-                    onClick = { vm.connectToTv(tv.host, tv.name) }
+                    platformBadge = tv.platform.badge,
+                    onClick = { vm.connectToTv(tv.host, tv.name, tv.platform) }
                 )
             }
         }
@@ -631,7 +692,13 @@ private fun ConnectScreen(str: TvStrings, state: MainUiState, vm: TvViewModel) {
 }
 
 @Composable
-private fun TvListItem(selectLabel: String, name: String, host: String, onClick: () -> Unit) {
+private fun TvListItem(
+    selectLabel: String,
+    name: String,
+    host: String,
+    platformBadge: String,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -668,7 +735,7 @@ private fun TvListItem(selectLabel: String, name: String, host: String, onClick:
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = host,
+                    text = "$host · $platformBadge",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -14,21 +14,32 @@ import com.tvkeyboard.app.media.LocalMediaProxy
 import com.tvkeyboard.app.protocol.CertificateManager
 import com.tvkeyboard.app.protocol.PairingClient
 import com.tvkeyboard.app.protocol.RemoteClient
+import com.tvkeyboard.app.protocol.TvPlatform
 import com.tvkeyboard.app.protocol.TvRemoteState
+import com.tvkeyboard.app.protocol.WebOsClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
 import javax.net.ssl.SSLException
 
 sealed class ConnectionPhase {
     data object Disconnected : ConnectionPhase()
     data class Connecting(val host: String, val name: String) : ConnectionPhase()
     data class PairingRequired(val host: String, val name: String, val pinError: String? = null) : ConnectionPhase()
-    data class Connected(val host: String, val name: String) : ConnectionPhase()
+    data class WebOsPrompt(val host: String, val name: String) : ConnectionPhase()
+    data class Connected(
+        val host: String,
+        val name: String,
+        val platform: TvPlatform = TvPlatform.ANDROID_TV
+    ) : ConnectionPhase()
 }
 
 data class MainUiState(
@@ -59,6 +70,44 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     private val discovery = TvDiscovery(application)
     private val mediaProxy = LocalMediaProxy()
     private val castSender = CastSender()
+
+    @Volatile
+    private var activePlatform: TvPlatform = TvPlatform.ANDROID_TV
+
+    @Volatile
+    private var pendingWebOsHost: String = ""
+
+    @Volatile
+    private var pendingWebOsName: String = ""
+
+    private val webOsClient = WebOsClient(
+        onPromptRequired = {
+            _uiState.update {
+                it.copy(phase = ConnectionPhase.WebOsPrompt(pendingWebOsHost, pendingWebOsName))
+            }
+        },
+        onClientKeyIssued = { key ->
+            if (pendingWebOsHost.isNotBlank()) {
+                prefs.saveWebOsClientKey(pendingWebOsHost, key)
+            }
+        },
+        onDisconnected = { reason ->
+            _uiState.update { current ->
+                if (activePlatform == TvPlatform.LG_WEBOS &&
+                    (current.phase is ConnectionPhase.Connected ||
+                        current.phase is ConnectionPhase.Connecting ||
+                        current.phase is ConnectionPhase.WebOsPrompt)
+                ) {
+                    current.copy(
+                        phase = ConnectionPhase.Disconnected,
+                        errorMessage = reason
+                    )
+                } else {
+                    current
+                }
+            }
+        }
+    )
 
     private val remoteClient = RemoteClient(
         certificateManager = certificateManager,
@@ -179,7 +228,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
-    fun connectToTv(host: String, name: String = host) {
+    fun connectToTv(host: String, name: String = host, platform: TvPlatform? = null) {
         val cleanHost = host.trim()
         if (cleanHost.isEmpty()) {
             _uiState.update { it.copy(errorMessage = "Введите IP-адрес телевизора") }
@@ -191,6 +240,14 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _uiState.update { it.copy(phase = ConnectionPhase.Connecting(cleanHost, displayName)) }
+
+            val resolvedPlatform = platform ?: detectPlatform(cleanHost)
+            activePlatform = resolvedPlatform
+
+            if (resolvedPlatform == TvPlatform.LG_WEBOS) {
+                connectLgWebOs(cleanHost, displayName)
+                return@launch
+            }
 
             if (prefs.isPaired(cleanHost)) {
                 try {
@@ -225,6 +282,57 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun connectLgWebOs(host: String, name: String) {
+        pendingWebOsHost = host
+        pendingWebOsName = name
+        try {
+            val savedKey = prefs.getWebOsClientKey(host)
+            webOsClient.connect(host, savedKey)
+            prefs.saveLastTv(host, name, TvPlatform.LG_WEBOS)
+            discovery.stop()
+            lastSentLiveText = ""
+            _uiState.update {
+                it.copy(
+                    phase = ConnectionPhase.Connected(host, name, TvPlatform.LG_WEBOS),
+                    lastTv = SavedTv(host, name, TvPlatform.LG_WEBOS),
+                    errorMessage = null
+                )
+            }
+        } catch (e: Exception) {
+            webOsClient.disconnect(silent = true)
+            _uiState.update {
+                it.copy(
+                    phase = ConnectionPhase.Disconnected,
+                    errorMessage = "Не удалось подключиться к LG webOS ($host): ${e.message ?: "проверьте Wi-Fi и LG Connect Apps"}"
+                )
+            }
+        }
+    }
+
+    private suspend fun detectPlatform(host: String): TvPlatform = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val androidProbe = async { isPortOpen(host, PairingClient.PAIRING_PORT) || isPortOpen(host, RemoteClient.REMOTE_PORT) }
+            val lgProbe = async { isPortOpen(host, WebOsClient.PORT_WSS) || isPortOpen(host, WebOsClient.PORT_WS) }
+            val isLg = lgProbe.await()
+            val isAndroid = androidProbe.await()
+            when {
+                isLg && !isAndroid -> TvPlatform.LG_WEBOS
+                else -> TvPlatform.ANDROID_TV
+            }
+        }
+    }
+
+    private fun isPortOpen(host: String, port: Int): Boolean {
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress(host, port), 1500)
+                true
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -271,6 +379,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelPairing() {
         pairingClient.close()
+        webOsClient.disconnect(silent = true)
         _uiState.update {
             it.copy(
                 phase = ConnectionPhase.Disconnected,
@@ -283,6 +392,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         pairingClient.close()
         castSender.disconnect()
         remoteClient.disconnect(silent = true)
+        webOsClient.disconnect(silent = true)
         lastSentLiveText = ""
         _uiState.update {
             it.copy(
@@ -292,6 +402,30 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         startDiscovery()
+    }
+
+    private suspend fun activeSendText(text: String) {
+        if (activePlatform == TvPlatform.LG_WEBOS) {
+            webOsClient.sendText(text)
+        } else {
+            remoteClient.sendText(text)
+        }
+    }
+
+    private suspend fun activeSendKey(keyCode: RemoteKeyCode) {
+        if (activePlatform == TvPlatform.LG_WEBOS) {
+            webOsClient.sendKey(keyCode)
+        } else {
+            remoteClient.sendKey(keyCode)
+        }
+    }
+
+    private suspend fun activeLaunchAppLink(url: String) {
+        if (activePlatform == TvPlatform.LG_WEBOS) {
+            webOsClient.launchAppLink(url)
+        } else {
+            remoteClient.launchAppLink(url)
+        }
     }
 
     fun onInputChanged(newText: String) {
@@ -314,10 +448,10 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 repeat(deletions) {
-                    remoteClient.sendKey(RemoteKeyCode.KEYCODE_DEL)
+                    activeSendKey(RemoteKeyCode.KEYCODE_DEL)
                 }
                 if (addition.isNotEmpty()) {
-                    remoteClient.sendText(addition)
+                    activeSendText(addition)
                 }
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = "Ошибка ввода: ${e.message}") }
@@ -338,9 +472,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
-                remoteClient.sendText(text)
+                activeSendText(text)
                 if (pressEnterAfter) {
-                    remoteClient.sendKey(RemoteKeyCode.KEYCODE_ENTER)
+                    activeSendKey(RemoteKeyCode.KEYCODE_ENTER)
                 }
                 if (clearAfter) {
                     lastSentLiveText = ""
@@ -368,7 +502,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     fun sendKey(keyCode: RemoteKeyCode) {
         viewModelScope.launch {
             try {
-                remoteClient.sendKey(keyCode)
+                activeSendKey(keyCode)
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = "Ошибка отправки клавиши: ${e.message}") }
             }
@@ -392,7 +526,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
-                remoteClient.launchAppLink(normalized)
+                activeLaunchAppLink(normalized)
                 _uiState.update { it.copy(statusMessage = str.linkSent) }
             } catch (e: Exception) {
                 _uiState.update {
@@ -424,7 +558,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaCastProxyStarted) }
                     } catch (_: Exception) {
-                        remoteClient.launchAppLink(endpoints.playerPageUrl)
+                        activeLaunchAppLink(endpoints.playerPageUrl)
                         _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
                     }
                 } else {
@@ -438,7 +572,7 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaCastStarted) }
                     } catch (_: Exception) {
-                        remoteClient.launchAppLink(stream.url)
+                        activeLaunchAppLink(stream.url)
                         _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
                     }
                 }
@@ -464,9 +598,9 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { it.copy(isCasting = false, errorMessage = str.mediaNoLanIp) }
                         return@launch
                     }
-                    remoteClient.launchAppLink(endpoints.playerPageUrl)
+                    activeLaunchAppLink(endpoints.playerPageUrl)
                 } else {
-                    remoteClient.launchAppLink(stream.url)
+                    activeLaunchAppLink(stream.url)
                 }
                 _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
             } catch (e: Exception) {
@@ -481,14 +615,15 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun openRemoteSession(host: String, name: String) {
+        activePlatform = TvPlatform.ANDROID_TV
         remoteClient.connect(host = host, scope = viewModelScope)
-        prefs.saveLastTv(host, name)
+        prefs.saveLastTv(host, name, TvPlatform.ANDROID_TV)
         discovery.stop()
         lastSentLiveText = ""
         _uiState.update {
             it.copy(
-                phase = ConnectionPhase.Connected(host, name),
-                lastTv = SavedTv(host, name),
+                phase = ConnectionPhase.Connected(host, name, TvPlatform.ANDROID_TV),
+                lastTv = SavedTv(host, name, TvPlatform.ANDROID_TV),
                 errorMessage = null
             )
         }
@@ -501,5 +636,6 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         castSender.disconnect()
         mediaProxy.stop()
         remoteClient.disconnect(silent = true)
+        webOsClient.disconnect(silent = true)
     }
 }

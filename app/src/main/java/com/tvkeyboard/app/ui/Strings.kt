@@ -7,6 +7,7 @@ class TvStrings(val isRu: Boolean) {
     fun connectedTo(name: String) = if (isRu) "Подключено: $name" else "Connected: $name"
     fun connectingTo(name: String) = if (isRu) "Подключение к $name..." else "Connecting to $name..."
     val waitingPin get() = if (isRu) "Ожидание PIN-кода..." else "Waiting for PIN..."
+    val waitingLgConfirm get() = if (isRu) "Подтвердите на LG TV..." else "Confirm on LG TV..."
     val disconnected get() = if (isRu) "Не подключено" else "Disconnected"
     val disconnect get() = if (isRu) "Отключиться" else "Disconnect"
     val refresh get() = if (isRu) "Обновить поиск" else "Refresh discovery"
@@ -87,6 +88,13 @@ class TvStrings(val isRu: Boolean) {
     else
         "A 6-character pairing code (0–9, A–F) appeared on \"$name\" ($host)."
     val pinLabel get() = if (isRu) "PIN-код (6 символов)" else "PIN code (6 chars)"
+
+    val lgPromptTitle get() = if (isRu) "Подтвердите на телевизоре LG" else "Confirm on your LG TV"
+    fun lgPromptBody(name: String, host: String) = if (isRu)
+        "На экране «$name» ($host) появился запрос разрешения — нажмите «Да» пультом от телевизора.\n\nПодтверждение требуется только один раз."
+    else
+        "An allow-connection prompt appeared on \"$name\" ($host) — press \"Yes\" with your TV remote.\n\nYou only need to confirm once."
+    val tvTypeAuto get() = if (isRu) "Авто" else "Auto"
 
     val languageLabel get() = if (isRu) "Язык" else "Language"
     val themeLabel get() = if (isRu) "Тема" else "Theme"
