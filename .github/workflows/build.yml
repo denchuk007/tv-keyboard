@@ -51,7 +51,9 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          export APP_VERSION_CODE=$(( APP_VERSION_CODE + 10 ))
+          BUILD_CODE=$(( APP_VERSION_CODE + 10 ))
+          echo "RESOLVED_BUILD_CODE=$BUILD_CODE" >> "$GITHUB_ENV"
+          export APP_VERSION_CODE="$BUILD_CODE"
           gradle assembleRelease --stacktrace
 
       - name: Build Debug APK (PR check)
@@ -92,7 +94,8 @@ jobs:
           tag_name: latest
           name: "TV Клавиатура — Последняя сборка"
           body: |
-            Автоматическая сборка приложения **TV Клавиатура** из ветки `main`.
+            <!-- build:${{ env.RESOLVED_BUILD_CODE }} -->
+            Автоматическая сборка приложения **TV Клавиатура** (build #${{ env.RESOLVED_BUILD_CODE }}) из ветки `main`.
 
             ### Установка и обновление
             1. Скачайте файл **`tv-keyboard.apk`** ниже (нажмите на него — скачается напрямую без архива).

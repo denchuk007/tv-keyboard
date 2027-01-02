@@ -25,6 +25,19 @@ object TvUpdateChecker {
             "1.0.0"
         }
 
+    fun getCurrentVersionCode(context: Context): Long =
+        try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+        } catch (_: Exception) {
+            0L
+        }
+
     fun check(context: Context): TvUpdateInfo? {
         return try {
             val conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
@@ -36,10 +49,21 @@ object TvUpdateChecker {
             if (conn.responseCode !in 200..299) return null
             val json = JSONObject(conn.inputStream.bufferedReader().readText())
             val tag = json.optString("tag_name").trim()
-            if (tag.isBlank() || tag.equals("latest", ignoreCase = true)) return null
+            if (tag.isBlank()) return null
 
-            val current = getCurrentVersion(context)
-            if (compareSemVer(tag, current) <= 0) return null
+            val displayTag: String
+            if (tag.equals("latest", ignoreCase = true)) {
+                val body = json.optString("body")
+                val match = Regex("""<!--\s*build:(\d+)\s*-->""").find(body) ?: return null
+                val remoteBuild = match.groupValues[1].toLongOrNull() ?: return null
+                val localBuild = getCurrentVersionCode(context)
+                if (remoteBuild <= localBuild) return null
+                displayTag = "build-$remoteBuild"
+            } else {
+                val current = getCurrentVersion(context)
+                if (compareSemVer(tag, current) <= 0) return null
+                displayTag = tag
+            }
 
             var downloadUrl = json.optString("html_url", FALLBACK_URL)
             val assets = json.optJSONArray("assets")
@@ -52,7 +76,7 @@ object TvUpdateChecker {
                     }
                 }
             }
-            TvUpdateInfo(tag, downloadUrl)
+            TvUpdateInfo(displayTag, downloadUrl)
         } catch (_: Exception) {
             null
         }
