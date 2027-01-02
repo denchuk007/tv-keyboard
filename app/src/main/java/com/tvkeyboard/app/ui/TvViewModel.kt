@@ -402,30 +402,45 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun castStreamToTv(stream: DetectedStream) {
+    fun castStreamToTv(stream: DetectedStream, useProxy: Boolean = false) {
         val str = TvStrings.resolve(_uiState.value.language)
         val connected = _uiState.value.phase as? ConnectionPhase.Connected ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isCasting = true) }
             try {
-                val endpoints = mediaProxy.registerStream(stream, viewModelScope)
-                if (endpoints == null) {
-                    _uiState.update { it.copy(isCasting = false, errorMessage = str.mediaNoLanIp) }
-                    return@launch
-                }
-                try {
-                    castSender.castMedia(
-                        tvHost = connected.host,
-                        mediaUrl = endpoints.streamUrl,
-                        contentType = stream.contentType,
-                        title = stream.title,
-                        scope = viewModelScope
-                    )
-                    _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaCastStarted) }
-                } catch (_: Exception) {
-                    // Fallback if built-in Chromecast port 8009 is unavailable on this TV box
-                    remoteClient.launchAppLink(endpoints.playerPageUrl)
-                    _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
+                if (useProxy) {
+                    val endpoints = mediaProxy.registerStream(stream, viewModelScope)
+                    if (endpoints == null) {
+                        _uiState.update { it.copy(isCasting = false, errorMessage = str.mediaNoLanIp) }
+                        return@launch
+                    }
+                    try {
+                        castSender.castMedia(
+                            tvHost = connected.host,
+                            mediaUrl = endpoints.streamUrl,
+                            contentType = stream.contentType,
+                            title = stream.title,
+                            scope = viewModelScope
+                        )
+                        _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaCastProxyStarted) }
+                    } catch (_: Exception) {
+                        remoteClient.launchAppLink(endpoints.playerPageUrl)
+                        _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
+                    }
+                } else {
+                    try {
+                        castSender.castMedia(
+                            tvHost = connected.host,
+                            mediaUrl = stream.url,
+                            contentType = stream.contentType,
+                            title = stream.title,
+                            scope = viewModelScope
+                        )
+                        _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaCastStarted) }
+                    } catch (_: Exception) {
+                        remoteClient.launchAppLink(stream.url)
+                        _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
+                    }
                 }
             } catch (e: Exception) {
                 _uiState.update {
@@ -438,17 +453,21 @@ class TvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openStreamInTvBrowser(stream: DetectedStream) {
+    fun openStreamInTvBrowser(stream: DetectedStream, useProxy: Boolean = false) {
         val str = TvStrings.resolve(_uiState.value.language)
         viewModelScope.launch {
             _uiState.update { it.copy(isCasting = true) }
             try {
-                val endpoints = mediaProxy.registerStream(stream, viewModelScope)
-                if (endpoints == null) {
-                    _uiState.update { it.copy(isCasting = false, errorMessage = str.mediaNoLanIp) }
-                    return@launch
+                if (useProxy) {
+                    val endpoints = mediaProxy.registerStream(stream, viewModelScope)
+                    if (endpoints == null) {
+                        _uiState.update { it.copy(isCasting = false, errorMessage = str.mediaNoLanIp) }
+                        return@launch
+                    }
+                    remoteClient.launchAppLink(endpoints.playerPageUrl)
+                } else {
+                    remoteClient.launchAppLink(stream.url)
                 }
-                remoteClient.launchAppLink(endpoints.playerPageUrl)
                 _uiState.update { it.copy(isCasting = false, statusMessage = str.mediaOpenedViaProxy) }
             } catch (e: Exception) {
                 _uiState.update {

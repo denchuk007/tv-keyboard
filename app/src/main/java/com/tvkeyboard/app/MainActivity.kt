@@ -832,11 +832,11 @@ private fun ConnectedScreen(str: TvStrings, state: MainUiState, vm: TvViewModel)
                     str = str,
                     initialUrl = mediaBrowserUrl.orEmpty(),
                     isCasting = state.isCasting,
-                    onCastStream = { stream ->
-                        vm.castStreamToTv(stream)
+                    onCastStream = { stream, useProxy ->
+                        vm.castStreamToTv(stream, useProxy)
                     },
-                    onOpenInTvBrowser = { stream ->
-                        vm.openStreamInTvBrowser(stream)
+                    onOpenInTvBrowser = { stream, useProxy ->
+                        vm.openStreamInTvBrowser(stream, useProxy)
                     },
                     onOpenPageOnTv = { pageUrl ->
                         vm.openLink(pageUrl)

@@ -59,6 +59,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,8 +92,8 @@ fun MediaBrowserOverlay(
     str: TvStrings,
     initialUrl: String,
     isCasting: Boolean,
-    onCastStream: (DetectedStream) -> Unit,
-    onOpenInTvBrowser: (DetectedStream) -> Unit,
+    onCastStream: (DetectedStream, Boolean) -> Unit,
+    onOpenInTvBrowser: (DetectedStream, Boolean) -> Unit,
     onOpenPageOnTv: (String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -103,6 +104,7 @@ fun MediaBrowserOverlay(
     var loadProgress by remember { mutableIntStateOf(0) }
     var iframeUrl by remember { mutableStateOf("") }
     var streamsExpanded by remember { mutableStateOf(false) }
+    var useProxy by remember { mutableStateOf(false) }
 
     val detectedStreams = remember { mutableStateListOf<DetectedStream>() }
     val detectedSeasons = remember { mutableStateListOf<DetectedSeason>() }
@@ -577,7 +579,7 @@ fun MediaBrowserOverlay(
                             }
                             Spacer(Modifier.width(8.dp))
                             Button(
-                                onClick = { onCastStream(topStream) },
+                                onClick = { onCastStream(topStream, useProxy) },
                                 enabled = !isCasting,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                             ) {
@@ -593,6 +595,31 @@ fun MediaBrowserOverlay(
                                     Text(str.mediaSendToTv)
                                 }
                             }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = str.mediaProxyToggle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (useProxy) str.mediaProxyBadge else str.mediaDirectBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (useProxy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = useProxy,
+                                onCheckedChange = { useProxy = it }
+                            )
                         }
 
                         if (streamsExpanded && detectedStreams.isNotEmpty()) {
@@ -636,13 +663,13 @@ fun MediaBrowserOverlay(
                                                 modifier = Modifier.weight(1f)
                                             )
                                             IconButton(
-                                                onClick = { onOpenInTvBrowser(stream) },
+                                                onClick = { onOpenInTvBrowser(stream, useProxy) },
                                                 enabled = !isCasting
                                             ) {
                                                 Icon(Icons.Default.OpenInBrowser, contentDescription = str.mediaOpenInBrowser)
                                             }
                                             IconButton(
-                                                onClick = { onCastStream(stream) },
+                                                onClick = { onCastStream(stream, useProxy) },
                                                 enabled = !isCasting
                                             ) {
                                                 Icon(
