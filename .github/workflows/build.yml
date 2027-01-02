@@ -101,7 +101,7 @@ jobs:
 
             > **Примечание:** начиная с этой сборки APK подписывается постоянным ключом — все будущие обновления будут ставиться поверх без удаления и с сохранением сопряжения с ТВ.
           files: dist/tv-keyboard.apk
-          make_latest: true
+          make_latest: false
 
       - name: Create versioned GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
